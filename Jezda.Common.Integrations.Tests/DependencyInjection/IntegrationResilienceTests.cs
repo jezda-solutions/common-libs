@@ -346,7 +346,19 @@ public class IntegrationResilienceTests
         var client = CreateClient(time);
         await OpenOnServerErrorsAsync(client);
 
-        var probeAnswered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // B may go only once the breaker has recorded A's 503 and reopened. The handler returning is
+        // too early: the outcome still has to travel back through the breaker, and until it does the
+        // breaker is half-open with A's probe in flight and refuses B (BrokenCircuitException). A's
+        // retry delay starts after the breaker has recorded it, so that is the signal. Timeouts arm
+        // timers too, but at their own durations (10 s / 30 s), never at the 1 s Retry-After.
+        var retryDelayStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        time.TimerCreated = dueTime =>
+        {
+            if (dueTime > TimeSpan.Zero && dueTime < TimeSpan.FromSeconds(5))
+            {
+                retryDelayStarted.TrySetResult();
+            }
+        };
         var calls = 0;
         _handler.RespondTo("/items", () =>
         {
@@ -355,7 +367,6 @@ public class IntegrationResilienceTests
                 case 1:
                     var unavailable = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
                     unavailable.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(1));
-                    probeAnswered.SetResult();
                     return unavailable;
                 case 3:
                     return TooManyRequests(retryAfterSeconds: 1);
@@ -366,7 +377,7 @@ public class IntegrationResilienceTests
 
         time.Shift = BreakDurationPassed;
         var a = client.GetAsync("items");
-        await probeAnswered.Task;
+        await retryDelayStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         time.Shift = BreakDurationPassed * 2;
         using (var b = await client.GetAsync("items"))

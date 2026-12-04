@@ -393,6 +393,8 @@ public class JiraTaskProviderTests
         Assert.Equal("In Progress", result[0].Status);
         Assert.Equal("https://test.atlassian.net/browse/PROJ-1", result[0].Url);
         Assert.Equal("PROJ", result[0].ProjectId);
+        // The answer carried no project, so there is no name to show.
+        Assert.Null(result[0].ProjectName);
         Assert.Equal(ExternalProvider.Jira, result[0].Provider);
     }
 
@@ -454,6 +456,7 @@ public class JiraTaskProviderTests
 
         var task = Assert.Single(result);
         Assert.Equal("10001", task.ProjectId);
+        Assert.Equal("Project One", task.ProjectName);
 
         using var body = System.Text.Json.JsonDocument.Parse(await _handler.SentRequests[0].Content!.ReadAsStringAsync());
         Assert.Equal(expectedJql, body.RootElement.GetProperty("jql").GetString());
