@@ -131,6 +131,7 @@ public sealed class JiraTaskProvider(
             Status = i.Fields?.Status?.Name,
             Url = new Uri(site, $"browse/{i.Key}").AbsoluteUri,
             ProjectId = i.Fields?.Project?.Id ?? projectId,
+            ProjectName = string.IsNullOrEmpty(i.Fields?.Project?.Name) ? null : i.Fields.Project.Name,
             Provider = ExternalProvider.Jira
         })];
     }

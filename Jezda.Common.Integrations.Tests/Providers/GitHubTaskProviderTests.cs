@@ -160,6 +160,7 @@ public class GitHubTaskProviderTests
         Assert.Equal("Bug fix", result[0].Title);
         Assert.Equal("open", result[0].Status);
         Assert.Equal("42", result[0].ProjectId);
+        Assert.Equal("repo", result[0].ProjectName);
         Assert.Equal(ExternalProvider.GitHub, result[0].Provider);
         Assert.Equal("closed", result[1].Status);
     }
@@ -253,6 +254,7 @@ public class GitHubTaskProviderTests
         Assert.Equal("open", task.Status);
         Assert.Equal("https://github.com/jezda-solutions/serp/issues/412", task.Url);
         Assert.Equal("77", task.ProjectId);
+        Assert.Equal("serp", task.ProjectName);
         Assert.Equal("/repos/jezda-solutions/serp", _handler.SentRequests[1].RequestUri!.AbsolutePath);
         Assert.Equal(ExternalProvider.GitHub, task.Provider);
     }
