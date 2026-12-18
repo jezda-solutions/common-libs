@@ -80,12 +80,12 @@ public sealed class FileValidator(IMimeTypeDetector mimeDetector, IFileScanner s
         var ext = SafeExtension(result.NormalizedFileName ?? fileName);
         if (merged.AllowedExtensions is { Length: > 0 })
         {
-            if (ext is null || !merged.AllowedExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase))
+            if (ext is null || !ContainsExtension(merged.AllowedExtensions, ext))
                 errors.Add(new FileValidationError { Code = FileValidationErrorCode.InvalidExtension, Message = "File extension not allowed." });
         }
         if (merged.BlockedExtensions is { Length: > 0 })
         {
-            if (ext is not null && merged.BlockedExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase))
+            if (ext is not null && ContainsExtension(merged.BlockedExtensions, ext))
                 errors.Add(new FileValidationError { Code = FileValidationErrorCode.InvalidExtension, Message = "File extension is blocked." });
         }
 
@@ -191,6 +191,10 @@ public sealed class FileValidator(IMimeTypeDetector mimeDetector, IFileScanner s
             stream.Seek(pos, SeekOrigin.Begin);
         }
     }
+
+    // SafeExtension returns the extension without a dot, so a configured ".php" must lose its dot to match.
+    private static bool ContainsExtension(string[] configured, string ext)
+        => configured.Any(e => string.Equals(e?.TrimStart('.'), ext, StringComparison.OrdinalIgnoreCase));
 
     private static string? SafeExtension(string? fileName)
     {
