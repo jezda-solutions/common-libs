@@ -63,7 +63,7 @@ public sealed class FileNamePolicy
 
     /// <summary>
     /// Validates and normalizes a file name according to the policy rules.
-    /// Trailing dots, spaces and newlines are removed; a name of only these characters is invalid.
+    /// Trailing dots, spaces and a trailing newline are removed; a name with nothing left is invalid.
     /// </summary>
     /// <param name="fileName">The file name to validate and normalize.</param>
     /// <returns>A tuple indicating whether the name is valid and the normalized file name.</returns>
