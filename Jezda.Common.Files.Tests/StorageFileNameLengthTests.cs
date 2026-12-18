@@ -103,7 +103,25 @@ public sealed class StorageFileNameLengthTests : IDisposable
 
         var stored = StoredName(descriptor);
         Assert.Equal(MaxNameBytes, Encoding.UTF8.GetByteCount(stored));
-        Assert.StartsWith("a.xxx", stored[33..]);
+        Assert.StartsWith("a_xxx", stored[33..]);
+    }
+
+    [Theory]
+    [InlineData(".bat", ".", 111)] // the last extension is too long to keep
+    [InlineData(".php", ".", 111)]
+    [InlineData(".bat", "....", 0)] // trailing dots are no extension
+    public async Task SaveAsync_CutAfterInnerExtension_DoesNotExposeIt(string inner, string separator, int tail)
+    {
+        // 109 two-byte chars + a 4-byte inner extension fill the 222 bytes left after the prefix
+        var fileName = new string('ш', 109) + inner + separator + new string('ш', tail);
+        await using var stream = Content();
+
+        var descriptor = await _storage.SaveAsync(stream, fileName);
+
+        var stored = StoredName(descriptor);
+        Assert.Equal(string.Empty, Path.GetExtension(stored));
+        Assert.EndsWith("ш" + inner.Replace('.', '_'), stored);
+        Assert.Equal(fileName, descriptor.Name);
     }
 
     [Theory]
