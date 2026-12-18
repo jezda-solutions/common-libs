@@ -89,8 +89,14 @@ public class LocalFileStorage : IFileStorage
         Directory.CreateDirectory(basePath);
 
         // Unique file name: <guid>-<original>, cut to fit the file system's name limit.
-        // A blank name is stored as "file"; FileService rejects it before it gets here.
-        var safeFileName = string.IsNullOrWhiteSpace(fileName) ? "file" : fileName;
+        // Windows drops trailing dots and spaces, which would hide the real extension from a caller's
+        // check ("run.bat." has none), so they are removed here, before the length check.
+        // A name left empty is stored as "file"; FileService rejects a blank name before it gets here.
+        var safeFileName = fileName?.TrimEnd('.', ' ') ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(safeFileName))
+        {
+            safeFileName = "file";
+        }
         var uniqueName = FitStoredName($"{Guid.NewGuid():N}-", safeFileName);
         var fullPath = EnsureUnderRoot(Path.Combine(basePath, uniqueName), nameof(fileName));
 
