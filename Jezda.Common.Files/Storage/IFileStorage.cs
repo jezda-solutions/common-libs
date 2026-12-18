@@ -19,7 +19,7 @@ public interface IFileStorage
     /// <returns>A task containing the file descriptor with metadata about the saved file. Trailing dots, spaces and line feeds are removed from the name on every OS, so <c>FileDescriptor.Name</c> can differ from <paramref name="fileName"/>; a name left empty becomes <c>file</c>.</returns>
     /// <exception cref="System.ArgumentException">
     /// Thrown when <paramref name="subPath"/> is rooted, contains a <c>..</c> segment or names no folder (only separators or <c>.</c> segments) or has a segment made only of dots and whitespace (other than a plain <c>.</c>), <paramref name="fileName"/> has a
-    /// directory part, or either resolves outside the storage root.
+    /// directory part (a <c>/</c> or <c>\</c> counts on every OS), or either resolves outside the storage root.
     /// </exception>
     Task<FileDescriptor> SaveAsync(Stream content, string fileName, string? subPath = null, CancellationToken cancellationToken = default);
 

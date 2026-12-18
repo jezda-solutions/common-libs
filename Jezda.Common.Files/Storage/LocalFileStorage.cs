@@ -53,7 +53,9 @@ public class LocalFileStorage : IFileStorage
             throw new ArgumentException("The sub-path must be relative and must not contain '..' segments.", nameof(subPath));
         }
 
-        if (!string.IsNullOrWhiteSpace(fileName) && Path.GetFileName(fileName) != fileName)
+        // On Linux "\" is no separator, so Path.GetFileName keeps it. The file would be stored with a "\"
+        // in its name, and GetPublicUrl would turn it into "/" and point at a path that does not exist.
+        if (!string.IsNullOrWhiteSpace(fileName) && (fileName.AsSpan().IndexOfAny('/', '\\') >= 0 || Path.GetFileName(fileName) != fileName))
         {
             throw new ArgumentException("The file name must not contain a directory part.", nameof(fileName));
         }
