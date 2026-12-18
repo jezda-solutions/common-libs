@@ -180,4 +180,28 @@ public sealed class StorageFileNameLengthTests : IDisposable
         Assert.Equal("file", descriptor.Name);
         Assert.EndsWith("-file", StoredName(descriptor));
     }
+
+    [Fact]
+    public async Task SaveAsync_LongNameWithTrailingSpaceAfterExtension_StaysWithinLimitAndKeepsTrimmedExtension()
+    {
+        var fileName = new string('ш', 250) + ".bat ";
+        await using var stream = Content();
+
+        var descriptor = await _storage.SaveAsync(stream, fileName);
+
+        var stored = StoredName(descriptor);
+        Assert.EndsWith(".bat", stored);
+        Assert.True(Encoding.UTF8.GetByteCount(stored) <= MaxNameBytes);
+    }
+
+    [Fact]
+    public async Task SaveAsync_TrailingLineFeed_IsRemoved()
+    {
+        await using var stream = Content();
+
+        var descriptor = await _storage.SaveAsync(stream, "run.bat\n");
+
+        Assert.Equal("run.bat", descriptor.Name);
+        Assert.EndsWith("-run.bat", StoredName(descriptor));
+    }
 }
