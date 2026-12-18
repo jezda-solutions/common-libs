@@ -64,6 +64,7 @@ public interface IExternalTaskProvider
     /// <exception cref="ArgumentException">
     /// GitHub, ClickUp and Monday.com: the token has a character outside printable ASCII, so it cannot
     /// go in a header. Thrown before any request, so it is neither retried nor counted by the circuit breaker.
+    /// Also when a provider rejects <paramref name="projectId"/>: ClickUp accepts only digits.
     /// </exception>
     Task<IReadOnlyList<ExternalTaskDto>> GetTasksAsync(
         string accessToken,

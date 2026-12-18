@@ -116,8 +116,8 @@ public class ClickUpTaskProviderTests
         {
             teams = new[]
             {
-                new { id = "team1", name = "Engineering", color = "#FF0000" },
-                new { id = "team2", name = "Design", color = "#00FF00" }
+                new { id = "123", name = "Engineering", color = "#FF0000" },
+                new { id = "456", name = "Design", color = "#00FF00" }
             }
         };
         _handler.EnqueueResponse(HttpStatusCode.OK, teamsResponse);
@@ -125,8 +125,8 @@ public class ClickUpTaskProviderTests
         var result = await _provider.GetProjectsAsync("pk_test_token");
 
         Assert.Equal(2, result.Count);
-        Assert.Equal("team1", result[0].Id);
-        Assert.Equal("team1", result[0].Path);
+        Assert.Equal("123", result[0].Id);
+        Assert.Equal("123", result[0].Path);
         Assert.Equal("Engineering", result[0].Name);
         Assert.Equal(ExternalProvider.ClickUp, result[0].Provider);
     }
