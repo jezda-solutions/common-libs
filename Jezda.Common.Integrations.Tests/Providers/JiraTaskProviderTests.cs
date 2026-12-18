@@ -418,8 +418,11 @@ public class JiraTaskProviderTests
         Assert.Single(_handler.SentRequests);
     }
 
-    [Fact]
-    public async Task GetTasksAsync_MixedIssues_KeepEachIssuesOwnProject()
+    [Theory]
+    [InlineData("PROJ")]
+    [InlineData("proj")]
+    [InlineData("10001")]
+    public async Task GetTasksAsync_MixedIssues_KeepEachIssuesOwnProject(string projectId)
     {
         _handler.EnqueueResponse(HttpStatusCode.OK, new
         {
@@ -432,14 +435,34 @@ public class JiraTaskProviderTests
             isLast = true
         });
 
-        var result = await _provider.GetTasksAsync("user@test.com:token", "PROJ", "https://test.atlassian.net/");
+        var result = await _provider.GetTasksAsync("user@test.com:token", projectId, "https://test.atlassian.net/");
 
         Assert.Equal(["Other", "Project One", null], result.Select(t => t.ProjectName));
         Assert.Equal("10002", result[0].ProjectId);
         Assert.Equal("10001", result[1].ProjectId);
-        // Never the key, whichever issue's id stands in.
-        Assert.NotEqual("PROJ", result[2].ProjectId);
+        // The requested project's id, not the moved issue's, although that one comes first.
+        Assert.Equal("10001", result[2].ProjectId);
         Assert.Single(_handler.SentRequests);
+    }
+
+    [Fact]
+    public async Task GetTasksAsync_OnlyAnotherProjectOnIssues_LooksUpTheKey()
+    {
+        _handler.EnqueueResponse(HttpStatusCode.OK, new
+        {
+            issues = new object[]
+            {
+                new { id = "1", key = "OTHER-1", fields = new { summary = "Moved", project = new { id = "10002", key = "OTHER", name = "Other" } } },
+                new { id = "2", key = "PROJ-2", fields = new { summary = "No project" } }
+            },
+            isLast = true
+        });
+        _handler.EnqueueResponse(HttpStatusCode.OK, new { id = "10001", key = "PROJ", name = "Project One" });
+
+        var result = await _provider.GetTasksAsync("user@test.com:token", "PROJ", "https://test.atlassian.net/");
+
+        Assert.Equal(["10002", "10001"], result.Select(t => t.ProjectId));
+        Assert.Equal("/rest/api/3/project/PROJ", _handler.SentRequests[1].RequestUri!.AbsolutePath);
     }
 
     [Theory]

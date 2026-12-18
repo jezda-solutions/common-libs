@@ -95,8 +95,9 @@ public sealed class JiraTaskProvider(
     /// <remarks>
     /// Each issue is asked to carry its project, which supplies the durable id whichever of id or key
     /// <paramref name="projectId"/> was. A bare number is the project id in JQL; a key is quoted, and
-    /// cannot be all digits. If no issue carries the project, a key is resolved to the id with one
-    /// more request, so <see cref="ExternalTaskDto.ProjectId"/> is never a key an admin can change.
+    /// cannot be all digits. For an issue without its project, a key is resolved to the id from another
+    /// issue with that key, else with one more request, so
+    /// <see cref="ExternalTaskDto.ProjectId"/> is never a key an admin can change.
     /// </remarks>
     public async Task<IReadOnlyList<ExternalTaskDto>> GetTasksAsync(string accessToken, string projectId, string? baseUrl = null, CancellationToken cancellationToken = default)
     {
@@ -118,10 +119,17 @@ public sealed class JiraTaskProvider(
             return [];
         }
 
-        // For issues that do not carry their project. The query names one project, so another issue's
-        // id stands in for theirs.
-        var fallbackProjectId = issues.Select(i => i.Fields?.Project?.Id).FirstOrDefault(id => !string.IsNullOrEmpty(id))
-                                ?? (isNumericId ? projectId : await GetProjectIdAsync(client, projectId, cancellationToken));
+        // For issues that do not carry their project. Another issue's id stands in only when its key is
+        // the one asked for: an issue moved since it was indexed can carry a different project.
+        var fallbackProjectId = projectId;
+        if (!isNumericId && issues.Any(i => string.IsNullOrEmpty(i.Fields?.Project?.Id)))
+        {
+            fallbackProjectId = issues.Select(i => i.Fields?.Project)
+                                    .FirstOrDefault(p => !string.IsNullOrEmpty(p?.Id)
+                                                         && string.Equals(p.Key, projectId, StringComparison.OrdinalIgnoreCase))?.Id
+                                ?? await GetProjectIdAsync(client, projectId, cancellationToken);
+        }
+
         var site = client.BaseAddress!;
 
         return [.. issues.Select(i => new ExternalTaskDto

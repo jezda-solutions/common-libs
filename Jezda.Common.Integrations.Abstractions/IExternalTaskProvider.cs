@@ -90,9 +90,9 @@ public interface IExternalTaskProvider
     /// <b>The fallback is best-effort, not exhaustive.</b> It can only see what
     /// <see cref="GetTasksAsync"/> returns, and some providers return a truncated first page
     /// there — ClickUp and Monday take their API defaults. A task past that cut is simply not found,
-    /// and the caller cannot tell that apart from "no such task". Jira reads every page, so nothing is
-    /// cut, but a large project costs one request per 100 issues. Overriding with a native search is
-    /// the fix; paging <see cref="GetTasksAsync"/> is the other.
+    /// and the caller cannot tell that apart from "no such task". Overriding with a native search is
+    /// the fix; paging <see cref="GetTasksAsync"/> is the other. Jira reads every page, so nothing is
+    /// cut there, but a large project costs one request per 100 issues.
     /// </para>
     /// <para>
     /// Matching in the fallback is case-insensitive on <see cref="ExternalTaskDto.Title"/> and
