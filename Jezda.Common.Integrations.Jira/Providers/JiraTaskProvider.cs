@@ -109,7 +109,8 @@ public sealed class JiraTaskProvider(
         var isNumericId = projectId.All(char.IsAsciiDigit);
         var projectClause = isNumericId
             ? projectId
-            : $"\"{projectId.Replace("\"", "\\\"")}\"";
+            // Backslashes first: an unescaped one would neutralise the quote's escape and end the string early.
+            : $"\"{projectId.Replace("\\", "\\\\").Replace("\"", "\\\"")}\"";
 
         var issues = await SearchAllAsync(client, $"project = {projectClause}", cancellationToken);
         if (issues.Count == 0)
@@ -117,9 +118,10 @@ public sealed class JiraTaskProvider(
             return [];
         }
 
-        // The query names one project, so every issue belongs to it.
-        var durableProjectId = issues.Select(i => i.Fields?.Project?.Id).FirstOrDefault(id => !string.IsNullOrEmpty(id))
-                               ?? (isNumericId ? projectId : await GetProjectIdAsync(client, projectId, cancellationToken));
+        // For issues that do not carry their project. The query names one project, so another issue's
+        // id stands in for theirs.
+        var fallbackProjectId = issues.Select(i => i.Fields?.Project?.Id).FirstOrDefault(id => !string.IsNullOrEmpty(id))
+                                ?? (isNumericId ? projectId : await GetProjectIdAsync(client, projectId, cancellationToken));
         var site = client.BaseAddress!;
 
         return [.. issues.Select(i => new ExternalTaskDto
@@ -128,7 +130,7 @@ public sealed class JiraTaskProvider(
             Title = i.Fields?.Summary ?? string.Empty,
             Status = i.Fields?.Status?.Name,
             Url = new Uri(site, $"browse/{i.Key}").AbsoluteUri,
-            ProjectId = durableProjectId,
+            ProjectId = string.IsNullOrEmpty(i.Fields?.Project?.Id) ? fallbackProjectId : i.Fields.Project.Id,
             ProjectName = string.IsNullOrEmpty(i.Fields?.Project?.Name) ? null : i.Fields.Project.Name,
             Provider = ExternalProvider.Jira
         })];

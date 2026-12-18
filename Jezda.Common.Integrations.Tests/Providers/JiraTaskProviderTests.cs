@@ -394,7 +394,7 @@ public class JiraTaskProviderTests
         Assert.Equal("https://test.atlassian.net/browse/PROJ-1", result[0].Url);
         Assert.Equal("10001", result[0].ProjectId);
         Assert.Equal("10001", result[1].ProjectId);
-        // The answer carried no project, so there is no name to show.
+        // No issue carried its project, so there is no name to show.
         Assert.Null(result[0].ProjectName);
         Assert.Equal(ExternalProvider.Jira, result[0].Provider);
 
@@ -416,6 +416,44 @@ public class JiraTaskProviderTests
 
         Assert.Equal("10001", Assert.Single(result).ProjectId);
         Assert.Single(_handler.SentRequests);
+    }
+
+    [Fact]
+    public async Task GetTasksAsync_MixedIssues_KeepEachIssuesOwnProject()
+    {
+        _handler.EnqueueResponse(HttpStatusCode.OK, new
+        {
+            issues = new object[]
+            {
+                new { id = "1", key = "OTHER-1", fields = new { summary = "Moved", project = new { id = "10002", key = "OTHER", name = "Other" } } },
+                new { id = "2", key = "PROJ-2", fields = new { summary = "Stayed", project = new { id = "10001", key = "PROJ", name = "Project One" } } },
+                new { id = "3", key = "PROJ-3", fields = new { summary = "No project" } }
+            },
+            isLast = true
+        });
+
+        var result = await _provider.GetTasksAsync("user@test.com:token", "PROJ", "https://test.atlassian.net/");
+
+        Assert.Equal(["Other", "Project One", null], result.Select(t => t.ProjectName));
+        Assert.Equal("10002", result[0].ProjectId);
+        Assert.Equal("10001", result[1].ProjectId);
+        // Never the key, whichever issue's id stands in.
+        Assert.NotEqual("PROJ", result[2].ProjectId);
+        Assert.Single(_handler.SentRequests);
+    }
+
+    [Theory]
+    [InlineData("PR\"OJ", "project = \"PR\\\"OJ\"")]
+    [InlineData("PR\\OJ", "project = \"PR\\\\OJ\"")]
+    [InlineData("X\\\" OR project != \\\"X", "project = \"X\\\\\\\" OR project != \\\\\\\"X\"")]
+    public async Task GetTasksAsync_EscapesTheProjectInTheJql(string projectId, string expectedJql)
+    {
+        _handler.EnqueueResponse(HttpStatusCode.OK, new { issues = Array.Empty<object>(), isLast = true });
+
+        await _provider.GetTasksAsync("user@test.com:token", projectId, "https://test.atlassian.net/");
+
+        using var body = System.Text.Json.JsonDocument.Parse(await _handler.SentRequests[0].Content!.ReadAsStringAsync());
+        Assert.Equal(expectedJql, body.RootElement.GetProperty("jql").GetString());
     }
 
     [Fact]
