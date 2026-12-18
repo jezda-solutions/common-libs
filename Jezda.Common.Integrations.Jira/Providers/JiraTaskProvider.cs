@@ -160,8 +160,8 @@ public sealed class JiraTaskProvider(
             response.EnsureSuccessStatusCode();
 
             var page = await response.Content.ReadFromUtf8JsonAsync<JiraSearchResponse>(JsonOptions, cancellationToken);
-            // An empty body would end the loop as if this were the last page, and a truncated list
-            // would read as the whole project.
+            // A JSON null body would end the loop as if this were the last page, and a truncated list
+            // would read as the whole project. A zero-byte body already throws a JsonException.
             if (page is null)
             {
                 throw new HttpRequestException(
