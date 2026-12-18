@@ -66,6 +66,16 @@ public class FileNamePolicyTests
     }
 
     [Theory]
+    [InlineData("evil.bat\nx")]
+    [InlineData("evil.bat\n.")]
+    public void Removes_Trailing_Newline_Left_By_The_Length_Cut(string fileName)
+    {
+        var policy = new FileNamePolicy { MaxFileNameLength = 9 };
+
+        Assert.Equal((true, "evil.bat"), policy.ValidateAndNormalize(fileName));
+    }
+
+    [Theory]
     [InlineData(".")]
     [InlineData("..")]
     [InlineData(". . .")]
