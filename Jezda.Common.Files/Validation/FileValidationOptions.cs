@@ -19,11 +19,13 @@ public sealed class FileValidationOptions
 
     /// <summary>
     /// Gets or sets the allowed file extensions. If null or empty, all extensions are allowed.
+    /// Case is ignored, and a leading dot is optional: "pdf" and ".pdf" are the same.
     /// </summary>
     public string[]? AllowedExtensions { get; set; }
 
     /// <summary>
     /// Gets or sets the explicitly blocked file extensions.
+    /// Case is ignored, and a leading dot is optional: "php" and ".php" are the same.
     /// </summary>
     public string[]? BlockedExtensions { get; set; }
 
