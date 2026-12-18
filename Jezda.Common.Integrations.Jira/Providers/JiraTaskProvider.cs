@@ -90,12 +90,14 @@ public sealed class JiraTaskProvider(
     }
 
     /// <summary>
-    /// Lists a project's issues.
+    /// Lists all of a project's issues, following Jira's page tokens to the last page.
     /// </summary>
     /// <remarks>
     /// Each issue is asked to carry its project, which supplies the durable id whichever of id or key
     /// <paramref name="projectId"/> was. A bare number is the project id in JQL; a key is quoted, and
-    /// cannot be all digits.
+    /// cannot be all digits. For an issue without its project, a key is resolved to the id from another
+    /// issue with that key, else with one more request, so
+    /// <see cref="ExternalTaskDto.ProjectId"/> is never a key an admin can change.
     /// </remarks>
     public async Task<IReadOnlyList<ExternalTaskDto>> GetTasksAsync(string accessToken, string projectId, string? baseUrl = null, CancellationToken cancellationToken = default)
     {
@@ -105,35 +107,113 @@ public sealed class JiraTaskProvider(
 
         using var client = CreateClient(accessToken, baseUrl);
 
-        var projectClause = projectId.All(char.IsAsciiDigit)
+        var isNumericId = projectId.All(char.IsAsciiDigit);
+        var projectClause = isNumericId
             ? projectId
-            : $"\"{projectId.Replace("\"", "\\\"")}\"";
+            // Backslashes first: an unescaped one would neutralise the quote's escape and end the string early.
+            : $"\"{projectId.Replace("\\", "\\\\").Replace("\"", "\\\"")}\"";
 
-        var searchRequest = new JiraSearchRequest
+        var issues = await SearchAllAsync(client, $"project = {projectClause}", cancellationToken);
+        if (issues.Count == 0)
         {
-            Jql = $"project = {projectClause}",
-            StartAt = 0,
-            MaxResults = 50,
-            Fields = ["summary", "status", "project"]
-        };
+            return [];
+        }
 
-        using var response = await client.PostAsJsonAsync("rest/api/3/search", searchRequest, JsonOptions, cancellationToken);
-        JiraHttp.ThrowIfNotApiResponse(response);
-        response.EnsureSuccessStatusCode();
+        // For issues that do not carry their project. Another issue's id stands in only when its key is
+        // the one asked for: an issue moved since it was indexed can carry a different project.
+        var fallbackProjectId = projectId;
+        if (!isNumericId && issues.Any(i => string.IsNullOrEmpty(i.Fields?.Project?.Id)))
+        {
+            fallbackProjectId = issues.Select(i => i.Fields?.Project)
+                                    .FirstOrDefault(p => !string.IsNullOrEmpty(p?.Id)
+                                                         && string.Equals(p.Key, projectId, StringComparison.OrdinalIgnoreCase))?.Id
+                                ?? await GetProjectIdAsync(client, projectId, cancellationToken);
+        }
 
-        var searchResponse = await response.Content.ReadFromUtf8JsonAsync<JiraSearchResponse>(JsonOptions, cancellationToken);
         var site = client.BaseAddress!;
 
-        return [.. (searchResponse?.Issues ?? []).Select(i => new ExternalTaskDto
+        return [.. issues.Select(i => new ExternalTaskDto
         {
             Id = i.Key,
             Title = i.Fields?.Summary ?? string.Empty,
             Status = i.Fields?.Status?.Name,
             Url = new Uri(site, $"browse/{i.Key}").AbsoluteUri,
-            ProjectId = i.Fields?.Project?.Id ?? projectId,
+            ProjectId = string.IsNullOrEmpty(i.Fields?.Project?.Id) ? fallbackProjectId : i.Fields.Project.Id,
             ProjectName = string.IsNullOrEmpty(i.Fields?.Project?.Name) ? null : i.Fields.Project.Name,
             Provider = ExternalProvider.Jira
         })];
+    }
+
+    /// <summary>
+    /// Pages through <c>POST rest/api/3/search/jql</c>. The offset-based <c>rest/api/3/search</c> is
+    /// gone (410); this one has no offset and no total, only a token for the next page.
+    /// </summary>
+    private static async Task<List<JiraIssue>> SearchAllAsync(HttpClient client, string jql, CancellationToken cancellationToken)
+    {
+        var all = new List<JiraIssue>();
+        var seenTokens = new HashSet<string>(StringComparer.Ordinal);
+        string? nextPageToken = null;
+
+        do
+        {
+            var searchRequest = new JiraSearchRequest
+            {
+                Jql = jql,
+                NextPageToken = nextPageToken,
+                // Jira's cap when issue fields are requested.
+                MaxResults = 100,
+                Fields = ["summary", "status", "project"]
+            };
+
+            using var response = await client.PostAsJsonAsync(JiraHttp.SearchPath, searchRequest, JsonOptions, cancellationToken);
+            JiraHttp.ThrowIfNotApiResponse(response);
+            response.EnsureSuccessStatusCode();
+
+            var page = await response.Content.ReadFromUtf8JsonAsync<JiraSearchResponse>(JsonOptions, cancellationToken);
+            // A JSON null body would end the loop as if this were the last page, and a truncated list
+            // would read as the whole project. A zero-byte body already throws a JsonException.
+            if (page is null)
+            {
+                throw new HttpRequestException(
+                    "Jira returned an empty search response; the issue list may be incomplete.",
+                    null,
+                    response.StatusCode);
+            }
+
+            all.AddRange(page.Issues ?? []);
+
+            nextPageToken = page.IsLast is not true ? page.NextPageToken : null;
+
+            // A token Jira already gave would page forever.
+            if (nextPageToken is not null && !seenTokens.Add(nextPageToken))
+            {
+                throw new HttpRequestException(
+                    "Jira returned the same page token twice; the issue list would never end.",
+                    null,
+                    response.StatusCode);
+            }
+        }
+        while (!string.IsNullOrEmpty(nextPageToken));
+
+        return all;
+    }
+
+    private static async Task<string> GetProjectIdAsync(HttpClient client, string projectKey, CancellationToken cancellationToken)
+    {
+        using var response = await client.GetAsync($"rest/api/3/project/{Uri.EscapeDataString(projectKey)}", cancellationToken);
+        JiraHttp.ThrowIfNotApiResponse(response);
+        response.EnsureSuccessStatusCode();
+
+        var project = await response.Content.ReadFromUtf8JsonAsync<JiraProject>(JsonOptions, cancellationToken);
+        if (string.IsNullOrEmpty(project?.Id))
+        {
+            throw new HttpRequestException(
+                $"Jira returned project '{projectKey}' without an id.",
+                null,
+                response.StatusCode);
+        }
+
+        return project.Id;
     }
 
     private HttpClient CreateClient(string accessToken, string baseUrl)
