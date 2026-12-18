@@ -63,6 +63,7 @@ public sealed class FileNamePolicy
 
     /// <summary>
     /// Validates and normalizes a file name according to the policy rules.
+    /// Trailing dots, spaces and a trailing newline are removed; a name with nothing left is invalid.
     /// </summary>
     /// <param name="fileName">The file name to validate and normalize.</param>
     /// <returns>A tuple indicating whether the name is valid and the normalized file name.</returns>
@@ -92,6 +93,13 @@ public sealed class FileNamePolicy
             }
             name = sb.ToString();
         }
+
+        // Windows drops trailing dots and spaces, so "a.bat." would pass the extension checks and be
+        // stored as "a.bat". Last, because the length cut and the replacement can both leave one.
+        // A newline too: the length cut can leave one at the end, and "$" in the pattern accepts it there.
+        name = name.TrimEnd('.', ' ', '\n');
+        if (name.Length == 0)
+            return (false, string.Empty);
 
         // Avoid special/reserved names
         if (ReservedNames.Contains(Path.GetFileNameWithoutExtension(name)))

@@ -42,4 +42,48 @@ public class FileNamePolicyTests
         Assert.False(policy.ValidateAndNormalize("abc.txt").isValid);
         Assert.True(policy.ValidateAndNormalize("abc").isValid);
     }
+
+    [Theory]
+    [InlineData("evil.bat.", "evil.bat")]
+    [InlineData("evil.bat. .", "evil.bat")]
+    [InlineData("report.pdf...", "report.pdf")]
+    [InlineData("CON.", "_CON")]
+    [InlineData("a.b.txt", "a.b.txt")]
+    public void Removes_Trailing_Dots_And_Spaces(string fileName, string expected)
+    {
+        var (isValid, normalized) = new FileNamePolicy().ValidateAndNormalize(fileName);
+
+        Assert.True(isValid);
+        Assert.Equal(expected, normalized);
+    }
+
+    [Fact]
+    public void Removes_Trailing_Space_Left_By_The_Length_Cut()
+    {
+        var policy = new FileNamePolicy { MaxFileNameLength = 9 };
+
+        Assert.Equal("evil.bat", policy.ValidateAndNormalize("evil.bat x").normalized);
+    }
+
+    [Theory]
+    [InlineData("evil.bat\nx")]
+    [InlineData("evil.bat\n.")]
+    public void Removes_Trailing_Newline_Left_By_The_Length_Cut(string fileName)
+    {
+        var policy = new FileNamePolicy { MaxFileNameLength = 9 };
+
+        Assert.Equal((true, "evil.bat"), policy.ValidateAndNormalize(fileName));
+    }
+
+    [Theory]
+    [InlineData(".")]
+    [InlineData("..")]
+    [InlineData(". . .")]
+    public void Rejects_Name_Of_Only_Dots_And_Spaces(string fileName)
+    {
+        var (isValid, normalized) = new FileNamePolicy().ValidateAndNormalize(fileName);
+
+        Assert.False(isValid);
+        Assert.Equal(string.Empty, normalized);
+    }
 }
