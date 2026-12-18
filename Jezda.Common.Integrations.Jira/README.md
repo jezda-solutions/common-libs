@@ -84,7 +84,9 @@ public class JiraService
 
 `SearchIssuesAsync` calls `POST rest/api/3/search/jql`. Jira removed the offset-based
 `rest/api/3/search` (it answers 410 Gone), so pages are chained by `NextPageToken`; there is no
-`startAt` and no total. `JiraTaskProvider.GetTasksAsync` follows the tokens to the last page itself.
+`startAt` and no total. `JiraTaskProvider.GetTasksAsync` follows the tokens to the last page itself. It throws
+when Jira returns the same token twice or an empty response; a loop of your own should stop on a token it has
+already seen, or it can send requests without end.
 
 ## Connection validation
 

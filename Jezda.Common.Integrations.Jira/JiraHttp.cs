@@ -8,6 +8,9 @@ namespace Jezda.Common.Integrations.Jira;
 /// </summary>
 internal static class JiraHttp
 {
+    /// <summary>The search endpoint both Jira clients post to; the offset-based <c>rest/api/3/search</c> answers 410.</summary>
+    public const string SearchPath = "rest/api/3/search/jql";
+
     /// <summary>
     /// Throws for a response that is not a Jira API answer: a redirect, or a success without JSON.
     /// Any other response, failed or not, is left to the caller.

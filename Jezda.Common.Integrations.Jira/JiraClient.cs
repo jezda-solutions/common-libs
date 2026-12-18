@@ -27,7 +27,7 @@ public sealed class JiraClient(
             Fields = ["summary", "status", "project", "priority"]
         };
 
-        return await PostAsync<JiraSearchRequest, JiraSearchResponse>("rest/api/3/search/jql", request, cancellationToken);
+        return await PostAsync<JiraSearchRequest, JiraSearchResponse>(JiraHttp.SearchPath, request, cancellationToken);
     }
 
     protected override void EnsureApiResponse(HttpResponseMessage response) => JiraHttp.ThrowIfNotApiResponse(response);

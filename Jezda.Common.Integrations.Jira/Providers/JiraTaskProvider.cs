@@ -155,14 +155,24 @@ public sealed class JiraTaskProvider(
                 Fields = ["summary", "status", "project"]
             };
 
-            using var response = await client.PostAsJsonAsync("rest/api/3/search/jql", searchRequest, JsonOptions, cancellationToken);
+            using var response = await client.PostAsJsonAsync(JiraHttp.SearchPath, searchRequest, JsonOptions, cancellationToken);
             JiraHttp.ThrowIfNotApiResponse(response);
             response.EnsureSuccessStatusCode();
 
             var page = await response.Content.ReadFromUtf8JsonAsync<JiraSearchResponse>(JsonOptions, cancellationToken);
-            all.AddRange(page?.Issues ?? []);
+            // An empty body would end the loop as if this were the last page, and a truncated list
+            // would read as the whole project.
+            if (page is null)
+            {
+                throw new HttpRequestException(
+                    "Jira returned an empty search response; the issue list may be incomplete.",
+                    null,
+                    response.StatusCode);
+            }
 
-            nextPageToken = page is { IsLast: not true } ? page.NextPageToken : null;
+            all.AddRange(page.Issues ?? []);
+
+            nextPageToken = page.IsLast is not true ? page.NextPageToken : null;
 
             // A token Jira already gave would page forever.
             if (nextPageToken is not null && !seenTokens.Add(nextPageToken))

@@ -499,6 +499,19 @@ public class JiraTaskProviderTests
     }
 
     [Fact]
+    public async Task GetTasksAsync_EmptyBodyOnALaterPage_ThrowsInsteadOfReturningAPartialList()
+    {
+        _handler.EnqueueResponse(HttpStatusCode.OK, new { issues = new[] { Issue("PROJ-1") }, nextPageToken = "page-2", isLast = false });
+        _handler.EnqueueResponse(HttpStatusCode.OK, "null");
+
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            _provider.GetTasksAsync("user@test.com:token", "PROJ", "https://test.atlassian.net/"));
+
+        Assert.Contains("empty search response", ex.Message);
+        Assert.Equal(2, _handler.SentRequests.Count);
+    }
+
+    [Fact]
     public async Task GetTasksAsync_KeyLookupWithoutId_Throws()
     {
         _handler.EnqueueResponse(HttpStatusCode.OK, new
