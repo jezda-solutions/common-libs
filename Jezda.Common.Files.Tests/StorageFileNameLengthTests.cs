@@ -109,7 +109,6 @@ public sealed class StorageFileNameLengthTests : IDisposable
     [Theory]
     [InlineData(".bat", ".", 111)] // the last extension is too long to keep
     [InlineData(".php", ".", 111)]
-    [InlineData(".bat", "....", 0)] // trailing dots are no extension
     public async Task SaveAsync_CutAfterInnerExtension_DoesNotExposeIt(string inner, string separator, int tail)
     {
         // 109 two-byte chars + a 4-byte inner extension fill the 222 bytes left after the prefix
@@ -126,7 +125,6 @@ public sealed class StorageFileNameLengthTests : IDisposable
 
     [Theory]
     [InlineData(108, 141, ". ")] // the cut ends right after ".bat", the kept ". " disappears on Windows
-    [InlineData(250, 0, " ")]    // the extension is ".bat ", which Windows stores as ".bat"
     public async Task SaveAsync_LongNameWithTrailingSpace_DoesNotExposeInnerExtension(int head, int tail, string end)
     {
         var fileName = new string('ш', head) + ".bat" + new string('ш', tail) + end;
@@ -151,5 +149,59 @@ public sealed class StorageFileNameLengthTests : IDisposable
 
         Assert.Equal("file", descriptor.Name);
         Assert.EndsWith("-file", StoredName(descriptor));
+    }
+
+    [Theory]
+    [InlineData("run.bat.", "run.bat")]
+    [InlineData("run.bat ", "run.bat")]
+    [InlineData("run.bat. . ", "run.bat")]
+    [InlineData("report.pdf", "report.pdf")]
+    public async Task SaveAsync_TrailingDotsOrSpaces_AreRemovedBeforeStoring(string fileName, string expected)
+    {
+        await using var stream = Content();
+
+        var descriptor = await _storage.SaveAsync(stream, fileName);
+
+        // Windows drops trailing dots and spaces on its own; the stored name must already lack them
+        Assert.EndsWith("-" + expected, StoredName(descriptor));
+        Assert.Equal(expected, descriptor.Name);
+    }
+
+    [Theory]
+    [InlineData(".")]
+    [InlineData("...")]
+    [InlineData(". . ")]
+    public async Task SaveAsync_NameOfOnlyDotsAndSpaces_FallsBackToFile(string fileName)
+    {
+        await using var stream = Content();
+
+        var descriptor = await _storage.SaveAsync(stream, fileName);
+
+        Assert.Equal("file", descriptor.Name);
+        Assert.EndsWith("-file", StoredName(descriptor));
+    }
+
+    [Fact]
+    public async Task SaveAsync_LongNameWithTrailingSpaceAfterExtension_StaysWithinLimitAndKeepsTrimmedExtension()
+    {
+        var fileName = new string('ш', 250) + ".bat ";
+        await using var stream = Content();
+
+        var descriptor = await _storage.SaveAsync(stream, fileName);
+
+        var stored = StoredName(descriptor);
+        Assert.EndsWith(".bat", stored);
+        Assert.True(Encoding.UTF8.GetByteCount(stored) <= MaxNameBytes);
+    }
+
+    [Fact]
+    public async Task SaveAsync_TrailingLineFeed_IsRemoved()
+    {
+        await using var stream = Content();
+
+        var descriptor = await _storage.SaveAsync(stream, "run.bat\n");
+
+        Assert.Equal("run.bat", descriptor.Name);
+        Assert.EndsWith("-run.bat", StoredName(descriptor));
     }
 }

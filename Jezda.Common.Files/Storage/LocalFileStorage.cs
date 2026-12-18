@@ -89,8 +89,14 @@ public class LocalFileStorage : IFileStorage
         Directory.CreateDirectory(basePath);
 
         // Unique file name: <guid>-<original>, cut to fit the file system's name limit.
-        // A blank name is stored as "file"; FileService rejects it before it gets here.
-        var safeFileName = string.IsNullOrWhiteSpace(fileName) ? "file" : fileName;
+        // Windows drops trailing dots and spaces, which would hide the real extension from a caller's
+        // check ("run.bat." has none), so they are removed here, before the length check.
+        // A name left empty is stored as "file"; FileService rejects a blank name before it gets here.
+        var safeFileName = fileName?.TrimEnd('.', ' ', '\n') ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(safeFileName))
+        {
+            safeFileName = "file";
+        }
         var uniqueName = FitStoredName($"{Guid.NewGuid():N}-", safeFileName);
         var fullPath = EnsureUnderRoot(Path.Combine(basePath, uniqueName), nameof(fileName));
 
@@ -162,7 +168,7 @@ public class LocalFileStorage : IFileStorage
     /// <summary>
     /// Joins <paramref name="prefix"/> and <paramref name="fileName"/>, shortening the base of the
     /// name so the result fits <see cref="MaxStoredNameBytes"/> UTF-8 bytes. The extension is kept
-    /// unless it alone leaves no room for the base or it ends in a space. A shortened name with no extension gets <c>_</c>
+    /// unless it alone leaves no room for the base. The caller trims trailing dots and spaces first. A shortened name with no extension gets <c>_</c>
     /// for every dot, so the cut never exposes a new one. The cut never splits a surrogate pair.
     /// </summary>
     private static string FitStoredName(string prefix, string fileName)
@@ -175,8 +181,7 @@ public class LocalFileStorage : IFileStorage
 
         var extension = Path.GetExtension(fileName);
         var extensionBytes = Encoding.UTF8.GetByteCount(extension);
-        // Windows drops a trailing space, so it would store ".bat " as ".bat" and ". " as nothing
-        if (extensionBytes >= budget || extension.EndsWith(' '))
+        if (extensionBytes >= budget)
         {
             extension = string.Empty;
             extensionBytes = 0;
