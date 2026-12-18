@@ -125,6 +125,22 @@ public sealed class StorageFileNameLengthTests : IDisposable
     }
 
     [Theory]
+    [InlineData(108, 141, ". ")] // the cut ends right after ".bat", the kept ". " disappears on Windows
+    [InlineData(250, 0, " ")]    // the extension is ".bat ", which Windows stores as ".bat"
+    public async Task SaveAsync_LongNameWithTrailingSpace_DoesNotExposeInnerExtension(int head, int tail, string end)
+    {
+        var fileName = new string('ш', head) + ".bat" + new string('ш', tail) + end;
+        await using var stream = Content();
+
+        var descriptor = await _storage.SaveAsync(stream, fileName);
+
+        // Windows drops trailing dots and spaces; trim them here so the test proves it on every OS
+        var stored = StoredName(descriptor).TrimEnd('.', ' ');
+        Assert.Equal(string.Empty, Path.GetExtension(stored));
+        Assert.True(Encoding.UTF8.GetByteCount(stored) <= MaxNameBytes);
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("   ")]
     public async Task SaveAsync_BlankName_FallsBackToFile(string fileName)

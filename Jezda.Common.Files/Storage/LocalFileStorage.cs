@@ -162,7 +162,7 @@ public class LocalFileStorage : IFileStorage
     /// <summary>
     /// Joins <paramref name="prefix"/> and <paramref name="fileName"/>, shortening the base of the
     /// name so the result fits <see cref="MaxStoredNameBytes"/> UTF-8 bytes. The extension is kept
-    /// unless it alone leaves no room for the base. A shortened name with no extension gets <c>_</c>
+    /// unless it alone leaves no room for the base or it ends in a space. A shortened name with no extension gets <c>_</c>
     /// for every dot, so the cut never exposes a new one. The cut never splits a surrogate pair.
     /// </summary>
     private static string FitStoredName(string prefix, string fileName)
@@ -175,7 +175,8 @@ public class LocalFileStorage : IFileStorage
 
         var extension = Path.GetExtension(fileName);
         var extensionBytes = Encoding.UTF8.GetByteCount(extension);
-        if (extensionBytes >= budget)
+        // Windows drops a trailing space, so it would store ".bat " as ".bat" and ". " as nothing
+        if (extensionBytes >= budget || extension.EndsWith(' '))
         {
             extension = string.Empty;
             extensionBytes = 0;
