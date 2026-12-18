@@ -258,4 +258,21 @@ public sealed class StoragePathContainmentTests : IDisposable
 
         Assert.True(File.Exists(victim));
     }
+
+    [Theory]
+    [InlineData("a\\b.txt")]
+    [InlineData("a/b.txt")]
+    [InlineData("\\evil.txt")]
+    [InlineData("report.pdf\\")]
+    public async Task SaveAsync_FileNameWithSeparator_ThrowsOnEveryOs(string fileName)
+    {
+        // On Linux "\" is no separator, so Path.GetFileName keeps it; the stored file would then
+        // have a "\" in its name, and GetPublicUrl would turn it into "/" and point at a 404.
+        await using var stream = Content();
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => _storage.SaveAsync(stream, fileName));
+
+        Assert.Equal("fileName", ex.ParamName);
+        Assert.Empty(Directory.GetFiles(_root, "*", SearchOption.AllDirectories));
+    }
 }
