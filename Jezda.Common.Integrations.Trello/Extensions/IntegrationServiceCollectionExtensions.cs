@@ -17,7 +17,7 @@ public static class IntegrationServiceCollectionExtensions
             client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         })
         // One circuit breaker per key and token: every caller is on api.trello.com.
-        .AddIntegrationResilience(IntegrationPipelineKeys.AddressAndAuthorization);
+        .AddIntegrationResilience(IntegrationPipelineKeys.AddressAndAuthorization, PipelineKeyScope.PerToken);
 
         services.AddSingleton<IExternalTaskProvider, TrelloTaskProvider>();
 

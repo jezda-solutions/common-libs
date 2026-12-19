@@ -116,8 +116,8 @@ public class ClickUpTaskProviderTests
         {
             teams = new[]
             {
-                new { id = "team1", name = "Engineering", color = "#FF0000" },
-                new { id = "team2", name = "Design", color = "#00FF00" }
+                new { id = "123", name = "Engineering", color = "#FF0000" },
+                new { id = "456", name = "Design", color = "#00FF00" }
             }
         };
         _handler.EnqueueResponse(HttpStatusCode.OK, teamsResponse);
@@ -125,8 +125,8 @@ public class ClickUpTaskProviderTests
         var result = await _provider.GetProjectsAsync("pk_test_token");
 
         Assert.Equal(2, result.Count);
-        Assert.Equal("team1", result[0].Id);
-        Assert.Equal("team1", result[0].Path);
+        Assert.Equal("123", result[0].Id);
+        Assert.Equal("123", result[0].Path);
         Assert.Equal("Engineering", result[0].Name);
         Assert.Equal(ExternalProvider.ClickUp, result[0].Provider);
     }
@@ -144,13 +144,26 @@ public class ClickUpTaskProviderTests
         };
         _handler.EnqueueResponse(HttpStatusCode.OK, tasksResponse);
 
-        var result = await _provider.GetTasksAsync("pk_test_token", "team1");
+        var result = await _provider.GetTasksAsync("pk_test_token", "123");
 
         Assert.Equal(2, result.Count);
         Assert.Equal("task1", result[0].Id);
         Assert.Equal("Implement feature", result[0].Title);
         Assert.Equal("in progress", result[0].Status);
-        Assert.Equal("team1", result[0].ProjectId);
+        Assert.Equal("123", result[0].ProjectId);
         Assert.Equal(ExternalProvider.ClickUp, result[0].Provider);
+        Assert.EndsWith("/team/123/task", _handler.SentRequests[0].RequestUri!.AbsolutePath);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("team1")]
+    [InlineData("../user")]
+    [InlineData("123/space?x=")]
+    public async Task GetTasksAsync_NotATeamId_ThrowsWithoutSending(string projectId)
+    {
+        await Assert.ThrowsAsync<ArgumentException>(() => _provider.GetTasksAsync("pk_test_token", projectId));
+
+        Assert.Empty(_handler.SentRequests);
     }
 }

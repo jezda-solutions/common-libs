@@ -18,11 +18,13 @@ public sealed class FileValidationOverrides
 
     /// <summary>
     /// Gets or sets the allowed file extensions. Overrides the default if specified.
+    /// Case is ignored, and a leading dot is optional: "pdf" and ".pdf" are the same.
     /// </summary>
     public string[]? AllowedExtensions { get; set; }
 
     /// <summary>
     /// Gets or sets the blocked file extensions. Overrides the default if specified.
+    /// Case is ignored, and a leading dot is optional: "php" and ".php" are the same.
     /// </summary>
     public string[]? BlockedExtensions { get; set; }
 

@@ -52,5 +52,11 @@ if (!result.IsValid)
 
 ## Napomene
 - Stream se koristi pažljivo (seek/reset) bez nepotrebnog učitavanja u memoriju.
+- `ValidateAsync(Stream)` zahteva seekable stream (stream koji nije seekable baca `ArgumentException`); sadržaj se čita od trenutne pozicije, a pozicija se vraća posle validacije. `IFormFile.OpenReadStream()` jeste seekable.
+- `IFileService.UploadAsync` čuva fajl pod imenom koje vrati validator (`FileValidationResult.NormalizedFileName`, po `FileValidationOptions.Policy`), pa sopstvena politika imena ide u opcije validacije, ne u `FileService`. **Breaking:** `FileService` više ne prima `FileNamePolicy`; `FileNamePolicy` registrovan u DI se više ne koristi — prebacite ga u `FileValidationOptions.Policy`. Sopstveni `IFileValidator` mora da postavi `NormalizedFileName` za neprazno ime.
+- `AllowedExtensions` i `BlockedExtensions` prihvataju ekstenziju sa tačkom na početku ili bez nje (`".pdf"` i `"pdf"`); velika i mala slova se ne razlikuju.
+- `FileNamePolicy` uklanja tačke i razmake sa kraja imena pre provere ekstenzije, jer ih Windows ne čuva. Uklanja i novi red sa kraja, koji može da ostane posle skraćivanja imena. Ime koje ima samo tačke i razmake je neispravno (`InvalidFileName`).
+- `LocalFileStorage` čuva fajl kao `<guid>-<ime>` i skraćuje osnovu imena (ekstenzija ostaje) tako da stane u 255 UTF-8 bajtova (`NAME_MAX` na Linuxu); ekstenzija koja ne može da stane ili se završava razmakom se odbacuje, a u skraćenom imenu bez ekstenzije tačke postaju `_`. `FileDescriptor.Name` zadržava puno ime. `IFileStorage.SaveAsync` pozvan direktno čuva prazno ime kao `file`, dok ga `IFileService.UploadAsync` odbija.
+- Neuspela validacija pri uploadu baca `FileValidationException` (nasleđuje `InvalidOperationException`); `Errors` nosi kodove, npr. `TooLarge` za 413.
 - MIME detekcija primarno gleda sadržaj; ekstenzije su sekundarni signal.
 - Za AV integraciju, registrujte sopstveni `IFileScanner` preko DI.

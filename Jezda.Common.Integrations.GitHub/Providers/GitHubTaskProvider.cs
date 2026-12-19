@@ -110,6 +110,7 @@ public sealed class GitHubTaskProvider(
             Status = i.State,
             Url = i.HtmlUrl,
             ProjectId = DurableId(repository),
+            ProjectName = repository.Name,
             Provider = ExternalProvider.GitHub
         })];
     }
@@ -198,6 +199,7 @@ public sealed class GitHubTaskProvider(
             Status = i.Issue.State,
             Url = i.Issue.HtmlUrl,
             ProjectId = DurableId(repositories[i.FullName]),
+            ProjectName = repositories[i.FullName].Name,
             Provider = ExternalProvider.GitHub
         })];
     }
