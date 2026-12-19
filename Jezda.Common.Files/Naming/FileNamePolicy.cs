@@ -18,7 +18,9 @@ public sealed class FileNamePolicy
     public int MaxFileNameLength { get; set; } = 255;
 
     /// <summary>
-    /// Gets or sets the regex pattern for allowed characters.
+    /// Gets or sets the regex pattern for allowed characters. A name is valid only when the
+    /// pattern matches the whole name. Trailing white space is trimmed before the check. The regex takes its
+    /// first match, so write alternatives longest first.
     /// Default allows Unicode letters, digits, dots, underscores, hyphens, and spaces.
     /// </summary>
     public string AllowedPattern { get; set; } = "^[\\p{L}\\p{N}._\\- ]+$";
@@ -61,9 +63,26 @@ public sealed class FileNamePolicy
         return regex;
     }
 
+    // The pattern must cover the whole input, not only a part of it. "$" also matches before a
+    // final newline, so the match length is compared, not only "IsMatch". The regex returns its
+    // first match: write alternatives longest first ("ab|a", not "a|ab").
+    private static bool IsWholeMatch(Regex regex, string input)
+    {
+        var m = regex.Match(input);
+        return m.Success && m.Index == 0 && m.Length == input.Length;
+    }
+
+    private static string TrimTrailing(string value)
+    {
+        var end = value.Length;
+        while (end > 0 && (value[end - 1] == '.' || char.IsWhiteSpace(value[end - 1])))
+            end--;
+        return value[..end];
+    }
+
     /// <summary>
     /// Validates and normalizes a file name according to the policy rules.
-    /// Trailing dots, spaces and a trailing newline are removed; a name with nothing left is invalid.
+    /// Trailing dots and white space are removed; a name with nothing left is invalid.
     /// </summary>
     /// <param name="fileName">The file name to validate and normalize.</param>
     /// <returns>A tuple indicating whether the name is valid and the normalized file name.</returns>
@@ -79,8 +98,12 @@ public sealed class FileNamePolicy
         if (name.Length > MaxFileNameLength)
             name = name[..MaxFileNameLength];
 
+        // Before the pattern check: the length cut can leave white space at the end, and it would
+        // otherwise be replaced by ReplacementChar or fail validation.
+        name = TrimTrailing(name);
+
         var regex = GetRegex();
-        if (!regex.IsMatch(name))
+        if (!IsWholeMatch(regex, name))
         {
             if (!ReplaceInvalidChars)
                 return (false, name);
@@ -88,7 +111,7 @@ public sealed class FileNamePolicy
             var sb = new StringBuilder(name.Length);
             foreach (var ch in name)
             {
-                if (regex.IsMatch(ch.ToString())) sb.Append(ch);
+                if (IsWholeMatch(regex, ch.ToString())) sb.Append(ch);
                 else sb.Append(ReplacementChar);
             }
             name = sb.ToString();
@@ -96,8 +119,9 @@ public sealed class FileNamePolicy
 
         // Windows drops trailing dots and spaces, so "a.bat." would pass the extension checks and be
         // stored as "a.bat". Last, because the length cut and the replacement can both leave one.
-        // A newline too: the length cut can leave one at the end, and "$" in the pattern accepts it there.
-        name = name.TrimEnd('.', ' ', '\n');
+        // Any white space too (newline, tab, NBSP): the length cut can leave one at the end, and a
+        // pattern with "$" or "\s" accepts it there.
+        name = TrimTrailing(name);
         if (name.Length == 0)
             return (false, string.Empty);
 
