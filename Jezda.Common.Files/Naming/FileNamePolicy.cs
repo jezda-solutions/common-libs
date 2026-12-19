@@ -18,8 +18,9 @@ public sealed class FileNamePolicy
     public int MaxFileNameLength { get; set; } = 255;
 
     /// <summary>
-    /// Gets or sets the regex pattern for allowed characters. It must match the whole name:
-    /// the policy anchors it at both ends, so a trailing newline never satisfies "$".
+    /// Gets or sets the regex pattern for allowed characters. A name is valid only when the
+    /// pattern matches the whole name (a trailing newline never satisfies "$"). The regex takes its
+    /// first match, so write alternatives longest first.
     /// Default allows Unicode letters, digits, dots, underscores, hyphens, and spaces.
     /// </summary>
     public string AllowedPattern { get; set; } = "^[\\p{L}\\p{N}._\\- ]+$";
@@ -46,16 +47,6 @@ public sealed class FileNamePolicy
         "LPT1","LPT2","LPT3","LPT4","LPT5","LPT6","LPT7","LPT8","LPT9"
     };
 
-    private static readonly char[] TrailingChars = BuildTrailingChars();
-
-    private static char[] BuildTrailingChars()
-    {
-        var chars = new List<char> { '.' };
-        for (var c = char.MinValue; c < char.MaxValue; c++)
-            if (char.IsWhiteSpace(c)) chars.Add(c);
-        return chars.ToArray();
-    }
-
     // One compiled regex per policy, rebuilt only when AllowedPattern changes; the pair is
     // swapped as a single reference so concurrent calls never see a pattern with another's regex.
     private (string Pattern, Regex Regex)? _cachedRegex;
@@ -67,9 +58,26 @@ public sealed class FileNamePolicy
         if (cached is { } c && c.Pattern == pattern)
             return c.Regex;
 
-        var regex = new Regex($@"\A(?:{pattern})\z", RegexOptions.Compiled);
+        var regex = new Regex(pattern, RegexOptions.Compiled);
         _cachedRegex = (pattern, regex);
         return regex;
+    }
+
+    // The pattern must cover the whole input, not only a part of it. "$" also matches before a
+    // final newline, so the match length is compared, not only "IsMatch". The regex returns its
+    // first match: write alternatives longest first ("ab|a", not "a|ab").
+    private static bool IsWholeMatch(Regex regex, string input)
+    {
+        var m = regex.Match(input);
+        return m.Success && m.Index == 0 && m.Length == input.Length;
+    }
+
+    private static string TrimTrailing(string value)
+    {
+        var end = value.Length;
+        while (end > 0 && (value[end - 1] == '.' || char.IsWhiteSpace(value[end - 1])))
+            end--;
+        return value[..end];
     }
 
     /// <summary>
@@ -92,10 +100,10 @@ public sealed class FileNamePolicy
 
         // Before the pattern check: the length cut can leave white space at the end, and it would
         // otherwise be replaced by ReplacementChar or fail validation.
-        name = name.TrimEnd(TrailingChars);
+        name = TrimTrailing(name);
 
         var regex = GetRegex();
-        if (!regex.IsMatch(name))
+        if (!IsWholeMatch(regex, name))
         {
             if (!ReplaceInvalidChars)
                 return (false, name);
@@ -103,7 +111,7 @@ public sealed class FileNamePolicy
             var sb = new StringBuilder(name.Length);
             foreach (var ch in name)
             {
-                if (regex.IsMatch(ch.ToString())) sb.Append(ch);
+                if (IsWholeMatch(regex, ch.ToString())) sb.Append(ch);
                 else sb.Append(ReplacementChar);
             }
             name = sb.ToString();
@@ -113,7 +121,7 @@ public sealed class FileNamePolicy
         // stored as "a.bat". Last, because the length cut and the replacement can both leave one.
         // Any white space too (newline, tab, NBSP): the length cut can leave one at the end, and a
         // pattern with "$" or "\s" accepts it there.
-        name = name.TrimEnd(TrailingChars);
+        name = TrimTrailing(name);
         if (name.Length == 0)
             return (false, string.Empty);
 
