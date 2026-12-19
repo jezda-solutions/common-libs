@@ -19,7 +19,7 @@ public sealed class FileNamePolicy
 
     /// <summary>
     /// Gets or sets the regex pattern for allowed characters. A name is valid only when the
-    /// pattern matches the whole name (a trailing newline never satisfies "$"). The regex takes its
+    /// pattern matches the whole name. Trailing white space is trimmed before the check. The regex takes its
     /// first match, so write alternatives longest first.
     /// Default allows Unicode letters, digits, dots, underscores, hyphens, and spaces.
     /// </summary>
