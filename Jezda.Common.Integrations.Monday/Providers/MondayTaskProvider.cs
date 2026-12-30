@@ -431,10 +431,7 @@ public sealed class MondayTaskProvider(
         // Sent as 401, which a caller would read as a token to replace.
         if (response.StatusCode == HttpStatusCode.Unauthorized && body.Contains(IpRestriction, StringComparison.OrdinalIgnoreCase))
         {
-            throw new HttpRequestException(
-                "Monday.com refused the request because of an IP restriction on the account, not because of the token.",
-                null,
-                HttpStatusCode.Forbidden);
+            throw IpRestricted();
         }
 
         try
@@ -457,38 +454,63 @@ public sealed class MondayTaskProvider(
         }
     }
 
+    private static HttpRequestException IpRestricted() => new(
+        "Monday.com refused the request because of an IP restriction on the account, not because of the token.",
+        null,
+        HttpStatusCode.Forbidden);
+
     private static HttpRequestException ToException(HttpResponseMessage response, IReadOnlyList<MondayGraphQlError> errors)
     {
         var description = $"Monday.com answered with errors: {DescribeErrors(errors)}.";
         var codes = errors.Select(error => error.Extensions?.Code ?? error.Message).ToList();
+        var statuses = errors.Select(error => error.Extensions?.StatusCode).ToList();
 
-        if (response.StatusCode == HttpStatusCode.TooManyRequests
-            || codes.Any(RateLimitCodes.Contains)
-            || errors.Any(error => error.Extensions?.StatusCode == 429))
+        // Next to any other error the board may be fine, so the search must not skip it.
+        var onlyAboutTheBoard = codes.All(code => IsResourceForbidden(code) || BoardUnavailableCodes.Contains(code));
+
+        if (errors.Any(error => error.Message?.Contains(IpRestriction, StringComparison.OrdinalIgnoreCase) == true))
+        {
+            return IpRestricted();
+        }
+
+        if (response.StatusCode == HttpStatusCode.TooManyRequests || codes.Any(RateLimitCodes.Contains) || statuses.Contains(429))
         {
             return new IntegrationRateLimitException(description, RetryAt(response, errors));
         }
 
-        if (codes.FirstOrDefault(RejectedTokenCodes.Contains) is { } rejected)
+        if (codes.Any(RejectedTokenCodes.Contains))
         {
-            var status = errors.Select(error => error.Extensions?.StatusCode).FirstOrDefault(code => code is 401 or 403)
-                         ?? (!IsResourceForbidden(rejected) && ReasonFor(rejected) == TokenRejectionReason.InvalidToken ? 401 : 403);
-            var refused = new HttpRequestException(description, null, (HttpStatusCode)status);
+            // A 401 anywhere wins, whatever the order of the errors: a refused token must not read as missing rights.
+            var tokenRefused = statuses.Contains(401)
+                || (!statuses.Contains(403) && (response.StatusCode == HttpStatusCode.Unauthorized || codes.Any(IsTokenRefusal)));
 
-            return status == 403 && codes.All(code => IsResourceForbidden(code) || BoardUnavailableCodes.Contains(code))
-                ? AsBoardOutOfReach(refused)
-                : refused;
+            if (tokenRefused)
+            {
+                return new HttpRequestException(description, null, HttpStatusCode.Unauthorized);
+            }
+
+            var forbidden = new HttpRequestException(description, null, HttpStatusCode.Forbidden);
+
+            return onlyAboutTheBoard ? AsBoardOutOfReach(forbidden) : forbidden;
         }
 
         if (codes.Any(BoardUnavailableCodes.Contains))
         {
-            return AsBoardOutOfReach(new HttpRequestException(description, null, HttpStatusCode.NotFound));
+            var notFound = new HttpRequestException(description, null, HttpStatusCode.NotFound);
+
+            return onlyAboutTheBoard ? AsBoardOutOfReach(notFound) : notFound;
         }
 
-        var reported = errors.Select(error => error.Extensions?.StatusCode).FirstOrDefault(code => code is >= 400 and < 600);
+        var reported = statuses.FirstOrDefault(code => code is >= 400 and < 600);
 
         return new HttpRequestException(description, null, reported is { } code ? (HttpStatusCode)code : response.StatusCode);
     }
+
+    private static bool IsTokenRefusal(string? code) =>
+        code is not null
+        && RejectedTokenCodes.Contains(code)
+        && !IsResourceForbidden(code)
+        && ReasonFor(code) == TokenRejectionReason.InvalidToken;
 
     private static bool IsResourceForbidden(string? code) =>
         string.Equals(code, ResourceForbiddenCode, StringComparison.OrdinalIgnoreCase);
