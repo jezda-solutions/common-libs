@@ -147,17 +147,19 @@ public sealed class MondayTaskProvider(
                 null,
                 HttpStatusCode.OK);
 
-            // A page that repeats boards already read would page forever.
-            if (pageBoards.Count > 0 && !seenIds.Add(pageBoards[0].Id))
+            // A board created while paging shifts the pages, so one read already can come again.
+            var newBoards = pageBoards.Where(b => seenIds.Add(b.Id)).ToList();
+
+            // A full page with nothing new would page forever.
+            if (newBoards.Count == 0 && pageBoards.Count >= BoardsPageSize)
             {
                 throw new HttpRequestException(
-                    $"Monday.com returned board {pageBoards[0].Id} again on page {page}; the board list would never end.",
+                    $"Monday.com returned only boards already read again on page {page}; the board list would never end.",
                     null,
                     HttpStatusCode.OK);
             }
 
-            seenIds.UnionWith(pageBoards.Select(b => b.Id));
-            boards.AddRange(pageBoards);
+            boards.AddRange(newBoards);
 
             if (pageBoards.Count < BoardsPageSize)
             {
@@ -294,9 +296,21 @@ public sealed class MondayTaskProvider(
                 continue;
             }
 
-            matches.AddRange(tasks.Where(t =>
-                t.Title.Contains(term, StringComparison.OrdinalIgnoreCase)
-                || t.Id.Contains(term, StringComparison.OrdinalIgnoreCase)));
+            // As in the shared fan-out: the items do not carry the board's name, the board list does.
+            matches.AddRange(tasks
+                .Where(t =>
+                    t.Title.Contains(term, StringComparison.OrdinalIgnoreCase)
+                    || t.Id.Contains(term, StringComparison.OrdinalIgnoreCase))
+                .Select(t => new ExternalTaskDto
+                {
+                    Id = t.Id,
+                    Title = t.Title,
+                    Status = t.Status,
+                    Url = t.Url,
+                    ProjectId = t.ProjectId,
+                    ProjectName = project.Name,
+                    Provider = t.Provider
+                }));
         }
 
         return matches.Count > limit ? matches[..limit] : matches;

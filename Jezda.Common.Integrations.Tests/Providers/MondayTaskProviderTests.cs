@@ -369,6 +369,7 @@ public class MondayTaskProviderTests
 
         Assert.Empty(result);
     }
+
     private async Task<System.Text.Json.JsonElement> SentBody(int index)
     {
         var json = await _handler.SentRequests[index].Content!.ReadAsStringAsync();
@@ -402,6 +403,20 @@ public class MondayTaskProviderTests
 
         Assert.Contains("again", ex.Message);
         Assert.Equal(2, _handler.SentRequests.Count);
+    }
+
+    [Theory]
+    [InlineData(3, 102)]
+    [InlineData(1, 100)]
+    public async Task GetProjectsAsync_BoardCreatedWhilePaging_ListsEveryBoardOnce(int lastPageCount, int expected)
+    {
+        _handler.EnqueueResponse(HttpStatusCode.OK, BoardsPage(1, 100));
+        _handler.EnqueueResponse(HttpStatusCode.OK, BoardsPage(100, lastPageCount));
+
+        var result = await _provider.GetProjectsAsync("token");
+
+        Assert.Equal(expected, result.Count);
+        Assert.Equal(expected, result.Select(p => p.Id).Distinct().Count());
     }
 
     [Theory]
@@ -585,7 +600,9 @@ public class MondayTaskProviderTests
 
         var result = await ((IExternalTaskProvider)_provider).SearchTasksAsync("token", "login");
 
-        Assert.Equal("11", Assert.Single(result).Id);
+        var task = Assert.Single(result);
+        Assert.Equal("11", task.Id);
+        Assert.Equal("A", task.ProjectName);
         Assert.Equal(4, _handler.SentRequests.Count);
     }
 
