@@ -64,7 +64,7 @@ public interface IExternalTaskProvider
     /// <exception cref="ArgumentException">
     /// GitHub, ClickUp and Monday.com: the token has a character outside printable ASCII, so it cannot
     /// go in a header. Thrown before any request, so it is neither retried nor counted by the circuit breaker.
-    /// Also when a provider rejects <paramref name="projectId"/>: ClickUp accepts only digits.
+    /// Also when a provider rejects <paramref name="projectId"/>: ClickUp and Monday.com accept only digits.
     /// </exception>
     Task<IReadOnlyList<ExternalTaskDto>> GetTasksAsync(
         string accessToken,
@@ -89,11 +89,12 @@ public interface IExternalTaskProvider
     /// </para>
     /// <para>
     /// <b>The fallback is best-effort, not exhaustive.</b> It can only see what
-    /// <see cref="GetTasksAsync"/> returns, and some providers return a truncated first page
-    /// there — ClickUp and Monday take their API defaults. A task past that cut is simply not found,
-    /// and the caller cannot tell that apart from "no such task". Overriding with a native search is
-    /// the fix; paging <see cref="GetTasksAsync"/> is the other. Jira reads every page, so nothing is
-    /// cut there, but a large project costs one request per 100 issues.
+    /// <see cref="GetTasksAsync"/> returns, and a provider may return a truncated first page there —
+    /// ClickUp takes its API default. A task past that cut is simply not found, and the caller cannot
+    /// tell that apart from "no such task". Overriding with a native search is the fix; paging
+    /// <see cref="GetTasksAsync"/> is the other. Jira and Monday.com read every page, so nothing is
+    /// cut there, but a large project costs one request per 100 issues in Jira and per 500 items in
+    /// Monday.com.
     /// </para>
     /// <para>
     /// Matching in the fallback is case-insensitive on <see cref="ExternalTaskDto.Title"/> and
@@ -157,7 +158,7 @@ public interface IExternalTaskProvider
             var tasks = await provider.GetTasksAsync(accessToken, project.Id, baseUrl, cancellationToken);
 
             // The project being walked is the one place every provider's name is known, so a task whose
-            // own payload did not carry it (Trello, ClickUp, Monday) still reaches the caller named.
+            // own payload did not carry it (Trello, ClickUp) still reaches the caller named.
             matches.AddRange(tasks
                 .Where(t =>
                     t.Title.Contains(term, StringComparison.OrdinalIgnoreCase)

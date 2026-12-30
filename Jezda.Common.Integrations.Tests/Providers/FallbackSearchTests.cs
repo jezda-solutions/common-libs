@@ -7,7 +7,7 @@ namespace Jezda.Common.Integrations.Tests.Providers;
 
 /// <summary>
 /// Covers the default implementation of <see cref="IExternalTaskProvider.SearchTasksAsync"/> — the
-/// one every provider without a native search inherits (Jira, Trello, ClickUp, Monday).
+/// one every provider without a native search inherits (Jira, Trello, ClickUp).
 /// </summary>
 public class FallbackSearchTests
 {
