@@ -61,6 +61,9 @@ The exception says what went wrong without the caller reading its message:
 | A body that is not JSON | the response status; on 200 the message says a proxy or login page likely answered |
 | Data in an unknown shape, or a list missing from it | the response status |
 
+A 401, as the status or in any error's `status_code`, gives 401 whatever the code, except for a rate limit or an
+IP restriction. A token code whose own `status_code` is 403 gives 403.
+
 `SearchTasksAsync` skips a board only on `UserUnauthorizedException` with 403 or the 404 row above, and only when no other error comes with it. Any other 403 or 404,
 such as a gateway's or `USER_ACCESS_DENIED`, fails the search, so it does not read as "no matches".
 
