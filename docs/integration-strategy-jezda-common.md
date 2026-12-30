@@ -101,9 +101,23 @@ Koristi se kao alternativa za ADO, sa podrškom za JQL pretragu.
 // Program.cs
 builder.Services.AddJiraIntegration(builder.Configuration);
 
-// Service
-var issues = await _jiraClient.SearchIssuesAsync("project = 'MYPROJ' AND priority = High");
+// Service: jedan poziv vraća jednu stranu, sledeća se traži preko NextPageToken
+var jql = "project = 'MYPROJ' AND priority = High";
+var issues = new List<JiraIssue>();
+string? nextPageToken = null;
+
+do
+{
+    var page = await _jiraClient.SearchIssuesAsync(jql, nextPageToken);
+    if (page is null) break;
+
+    issues.AddRange(page.Issues);
+    nextPageToken = page.IsLast == true ? null : page.NextPageToken;
+}
+while (nextPageToken is not null);
 ```
+
+Detalji o straničenju, uključujući zaštitu od ponovljenog tokena, su u [README-u za Jira paket](../Jezda.Common.Integrations.Jira/README.md).
 
 ---
 
