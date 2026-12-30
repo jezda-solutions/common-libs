@@ -217,9 +217,33 @@ public class JiraTaskProviderTests
     [InlineData("application/vnd.api+json")]
     public async Task ValidateConnectionAsync_AnyJsonType_ReturnsTrue(string mediaType)
     {
-        _handler.EnqueueResponse(() => Page(mediaType));
+        _handler.EnqueueResponse(() => Page(mediaType, """{"accountId":"5b10a2844c20165700ede21g"}"""));
 
         Assert.True((await _provider.ValidateConnectionAsync("user:token", "https://test.atlassian.net/")).IsValid);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"error":"login required"}""")]
+    [InlineData("""{"accountId":""}""")]
+    [InlineData("""{"accountId":123}""")]
+    [InlineData("""{"accountId":"  "}""")]
+    [InlineData("""{"accountId":null}""")]
+    [InlineData("""{"outer":{"accountId":"abc"}}""")]
+    [InlineData("")]
+    [InlineData("""[{"accountId":"abc"}]""")]
+    [InlineData("null")]
+    [InlineData("not json")]
+    public async Task ValidateConnectionAsync_JsonWithoutAccountId_ThrowsBecauseTheTokenWasNotChecked(string body)
+    {
+        // Another JSON API, or a gateway answering 200, says nothing about the token.
+        _handler.EnqueueResponse(() => Page("application/json", body));
+
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            _provider.ValidateConnectionAsync("user:token", "https://test.atlassian.net/"));
+
+        Assert.Equal(HttpStatusCode.OK, ex.StatusCode);
+        Assert.Contains("without an accountId", ex.Message);
     }
 
     [Fact]
@@ -298,9 +322,9 @@ public class JiraTaskProviderTests
         return response;
     }
 
-    private static HttpResponseMessage Page(string? mediaType)
+    private static HttpResponseMessage Page(string? mediaType, string body = "{}")
     {
-        var content = new ByteArrayContent("{}"u8.ToArray());
+        var content = new ByteArrayContent(Encoding.UTF8.GetBytes(body));
 
         if (mediaType is not null)
         {
@@ -360,7 +384,7 @@ public class JiraTaskProviderTests
     {
         _handler.EnqueueResponse(HttpStatusCode.OK, new
         {
-            issues = new[] { new { id = "10001", key = "PROJ-1", fields = new { summary = "Fix bug" } } }
+            issues = new[] { new { id = "10001", key = "PROJ-1", fields = new { summary = "Fix bug", project = new { id = "10001" } } } }
         });
 
         var result = await _provider.GetTasksAsync("user@test.com:token", "PROJ", "https://admin:base-secret@test.atlassian.net/");
@@ -374,9 +398,7 @@ public class JiraTaskProviderTests
     {
         var searchResponse = new
         {
-            startAt = 0,
-            maxResults = 50,
-            total = 2,
+            isLast = true,
             issues = new[]
             {
                 new { id = "10001", key = "PROJ-1", fields = new { summary = "Fix bug", status = new { name = "In Progress" } } },
@@ -384,6 +406,8 @@ public class JiraTaskProviderTests
             }
         };
         _handler.EnqueueResponse(HttpStatusCode.OK, searchResponse);
+        // No issue carried its project, so the key is resolved to the durable id.
+        _handler.EnqueueResponse(HttpStatusCode.OK, new { id = "10001", key = "PROJ", name = "Project One" });
 
         var result = await _provider.GetTasksAsync("user@test.com:token", "PROJ", "https://test.atlassian.net/");
 
@@ -392,9 +416,207 @@ public class JiraTaskProviderTests
         Assert.Equal("Fix bug", result[0].Title);
         Assert.Equal("In Progress", result[0].Status);
         Assert.Equal("https://test.atlassian.net/browse/PROJ-1", result[0].Url);
-        Assert.Equal("PROJ", result[0].ProjectId);
+        Assert.Equal("10001", result[0].ProjectId);
+        Assert.Equal("10001", result[1].ProjectId);
+        // No issue carried its project, so there is no name to show.
+        Assert.Null(result[0].ProjectName);
         Assert.Equal(ExternalProvider.Jira, result[0].Provider);
+
+        Assert.Equal(2, _handler.SentRequests.Count);
+        Assert.Equal(HttpMethod.Post, _handler.SentRequests[0].Method);
+        Assert.Equal("/rest/api/3/search/jql", _handler.SentRequests[0].RequestUri!.AbsolutePath);
+        Assert.Equal("/rest/api/3/project/PROJ", _handler.SentRequests[1].RequestUri!.AbsolutePath);
     }
+
+    [Fact]
+    public async Task GetTasksAsync_NumericIdWithoutProjectOnIssues_KeepsTheIdWithoutALookup()
+    {
+        _handler.EnqueueResponse(HttpStatusCode.OK, new
+        {
+            issues = new[] { new { id = "1", key = "PROJ-1", fields = new { summary = "Fix bug" } } }
+        });
+
+        var result = await _provider.GetTasksAsync("user@test.com:token", "10001", "https://test.atlassian.net/");
+
+        Assert.Equal("10001", Assert.Single(result).ProjectId);
+        Assert.Single(_handler.SentRequests);
+    }
+
+    [Theory]
+    [InlineData("PROJ")]
+    [InlineData("proj")]
+    [InlineData("10001")]
+    public async Task GetTasksAsync_MixedIssues_KeepEachIssuesOwnProject(string projectId)
+    {
+        _handler.EnqueueResponse(HttpStatusCode.OK, new
+        {
+            issues = new object[]
+            {
+                new { id = "1", key = "OTHER-1", fields = new { summary = "Moved", project = new { id = "10002", key = "OTHER", name = "Other" } } },
+                new { id = "2", key = "PROJ-2", fields = new { summary = "Stayed", project = new { id = "10001", key = "PROJ", name = "Project One" } } },
+                new { id = "3", key = "PROJ-3", fields = new { summary = "No project" } }
+            },
+            isLast = true
+        });
+
+        var result = await _provider.GetTasksAsync("user@test.com:token", projectId, "https://test.atlassian.net/");
+
+        Assert.Equal(["Other", "Project One", null], result.Select(t => t.ProjectName));
+        Assert.Equal("10002", result[0].ProjectId);
+        Assert.Equal("10001", result[1].ProjectId);
+        // The requested project's id, not the moved issue's, although that one comes first.
+        Assert.Equal("10001", result[2].ProjectId);
+        Assert.Single(_handler.SentRequests);
+    }
+
+    [Fact]
+    public async Task GetTasksAsync_OnlyAnotherProjectOnIssues_LooksUpTheKey()
+    {
+        _handler.EnqueueResponse(HttpStatusCode.OK, new
+        {
+            issues = new object[]
+            {
+                new { id = "1", key = "OTHER-1", fields = new { summary = "Moved", project = new { id = "10002", key = "OTHER", name = "Other" } } },
+                new { id = "2", key = "PROJ-2", fields = new { summary = "No project" } }
+            },
+            isLast = true
+        });
+        _handler.EnqueueResponse(HttpStatusCode.OK, new { id = "10001", key = "PROJ", name = "Project One" });
+
+        var result = await _provider.GetTasksAsync("user@test.com:token", "PROJ", "https://test.atlassian.net/");
+
+        Assert.Equal(["10002", "10001"], result.Select(t => t.ProjectId));
+        Assert.Equal("/rest/api/3/project/PROJ", _handler.SentRequests[1].RequestUri!.AbsolutePath);
+    }
+
+    [Theory]
+    [InlineData("PR\"OJ", "project = \"PR\\\"OJ\"")]
+    [InlineData("PR\\OJ", "project = \"PR\\\\OJ\"")]
+    [InlineData("X\\\" OR project != \\\"X", "project = \"X\\\\\\\" OR project != \\\\\\\"X\"")]
+    public async Task GetTasksAsync_EscapesTheProjectInTheJql(string projectId, string expectedJql)
+    {
+        _handler.EnqueueResponse(HttpStatusCode.OK, new { issues = Array.Empty<object>(), isLast = true });
+
+        await _provider.GetTasksAsync("user@test.com:token", projectId, "https://test.atlassian.net/");
+
+        using var body = System.Text.Json.JsonDocument.Parse(await _handler.SentRequests[0].Content!.ReadAsStringAsync());
+        Assert.Equal(expectedJql, body.RootElement.GetProperty("jql").GetString());
+    }
+
+    [Fact]
+    public async Task GetTasksAsync_NoIssues_ReturnsEmptyWithoutALookup()
+    {
+        _handler.EnqueueResponse(HttpStatusCode.OK, new { issues = Array.Empty<object>(), isLast = true });
+
+        var result = await _provider.GetTasksAsync("user@test.com:token", "PROJ", "https://test.atlassian.net/");
+
+        Assert.Empty(result);
+        Assert.Single(_handler.SentRequests);
+    }
+
+    [Fact]
+    public async Task GetTasksAsync_FollowsPageTokensToTheLastPage()
+    {
+        _handler.EnqueueResponse(HttpStatusCode.OK, new
+        {
+            issues = new[] { Issue("PROJ-1"), Issue("PROJ-2") },
+            nextPageToken = "page-2",
+            isLast = false
+        });
+        _handler.EnqueueResponse(HttpStatusCode.OK, new
+        {
+            issues = new[] { Issue("PROJ-3") },
+            nextPageToken = "page-3",
+            isLast = false
+        });
+        _handler.EnqueueResponse(HttpStatusCode.OK, new
+        {
+            issues = new[] { Issue("PROJ-4") },
+            isLast = true
+        });
+
+        var result = await _provider.GetTasksAsync("user@test.com:token", "PROJ", "https://test.atlassian.net/");
+
+        Assert.Equal(["PROJ-1", "PROJ-2", "PROJ-3", "PROJ-4"], result.Select(t => t.Id));
+        Assert.Equal(3, _handler.SentRequests.Count);
+
+        var bodies = new List<System.Text.Json.JsonElement>();
+        foreach (var request in _handler.SentRequests)
+        {
+            bodies.Add(System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync()).RootElement);
+        }
+
+        // The first page sends no token at all; null would be a malformed token.
+        Assert.False(bodies[0].TryGetProperty("nextPageToken", out _));
+        Assert.Equal("page-2", bodies[1].GetProperty("nextPageToken").GetString());
+        Assert.Equal("page-3", bodies[2].GetProperty("nextPageToken").GetString());
+        Assert.All(bodies, b => Assert.Equal("project = \"PROJ\"", b.GetProperty("jql").GetString()));
+        Assert.All(bodies, b => Assert.False(b.TryGetProperty("startAt", out _)));
+    }
+
+    [Fact]
+    public async Task GetTasksAsync_IsLastWithAToken_Stops()
+    {
+        _handler.EnqueueResponse(HttpStatusCode.OK, new
+        {
+            issues = new[] { Issue("PROJ-1") },
+            nextPageToken = "ignored",
+            isLast = true
+        });
+
+        var result = await _provider.GetTasksAsync("user@test.com:token", "PROJ", "https://test.atlassian.net/");
+
+        Assert.Single(result);
+        Assert.Single(_handler.SentRequests);
+    }
+
+    [Fact]
+    public async Task GetTasksAsync_SameTokenTwice_ThrowsInsteadOfLooping()
+    {
+        _handler.EnqueueResponse(HttpStatusCode.OK, new { issues = new[] { Issue("PROJ-1") }, nextPageToken = "same" });
+        _handler.EnqueueResponse(HttpStatusCode.OK, new { issues = new[] { Issue("PROJ-2") }, nextPageToken = "same" });
+
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            _provider.GetTasksAsync("user@test.com:token", "PROJ", "https://test.atlassian.net/"));
+
+        Assert.Contains("same page token", ex.Message);
+        Assert.Equal(2, _handler.SentRequests.Count);
+    }
+
+    [Fact]
+    public async Task GetTasksAsync_EmptyBodyOnALaterPage_ThrowsInsteadOfReturningAPartialList()
+    {
+        _handler.EnqueueResponse(HttpStatusCode.OK, new { issues = new[] { Issue("PROJ-1") }, nextPageToken = "page-2", isLast = false });
+        _handler.EnqueueResponse(HttpStatusCode.OK, "null");
+
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            _provider.GetTasksAsync("user@test.com:token", "PROJ", "https://test.atlassian.net/"));
+
+        Assert.Contains("empty search response", ex.Message);
+        Assert.Equal(2, _handler.SentRequests.Count);
+    }
+
+    [Fact]
+    public async Task GetTasksAsync_KeyLookupWithoutId_Throws()
+    {
+        _handler.EnqueueResponse(HttpStatusCode.OK, new
+        {
+            issues = new[] { new { id = "1", key = "PROJ-1", fields = new { summary = "Fix bug" } } }
+        });
+        _handler.EnqueueResponse(HttpStatusCode.OK, new { key = "PROJ" });
+
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            _provider.GetTasksAsync("user@test.com:token", "PROJ", "https://test.atlassian.net/"));
+
+        Assert.Contains("without an id", ex.Message);
+    }
+
+    private static object Issue(string key) => new
+    {
+        id = key,
+        key,
+        fields = new { summary = key, project = new { id = "10001", key = "PROJ" } }
+    };
 
     [Fact]
     public async Task GetProjectsAsync_MapsWhatTheListReports()
@@ -454,6 +676,7 @@ public class JiraTaskProviderTests
 
         var task = Assert.Single(result);
         Assert.Equal("10001", task.ProjectId);
+        Assert.Equal("Project One", task.ProjectName);
 
         using var body = System.Text.Json.JsonDocument.Parse(await _handler.SentRequests[0].Content!.ReadAsStringAsync());
         Assert.Equal(expectedJql, body.RootElement.GetProperty("jql").GetString());

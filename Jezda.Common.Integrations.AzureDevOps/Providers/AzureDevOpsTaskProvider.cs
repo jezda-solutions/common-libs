@@ -514,8 +514,8 @@ public sealed class AzureDevOpsTaskProvider(
     /// <c>ExternalProjectDto.Id</c>. Consumers key stored rows on it.
     /// </param>
     /// <param name="projectPath">
-    /// The project's current name, for the page link when the answer had no <c>_links</c>; empty when
-    /// the item has no project.
+    /// The project's current name, for the page link when the answer had no <c>_links</c> and for
+    /// <see cref="ExternalTaskDto.ProjectName"/>; empty when the item has no project.
     /// </param>
     /// <param name="organisationUrl">The organisation base address the client was created with.</param>
     private static ExternalTaskDto ToExternalTask(AdoWorkItem workItem, string projectId, string projectPath, Uri organisationUrl) => new()
@@ -525,6 +525,7 @@ public sealed class AzureDevOpsTaskProvider(
         Status = workItem.State,
         Url = workItem.HtmlUrl ?? WorkItemWebUrl(organisationUrl, projectPath, workItem.Id),
         ProjectId = projectId,
+        ProjectName = projectPath.Length == 0 ? null : projectPath,
         Provider = ExternalProvider.AzureDevOps
     };
 

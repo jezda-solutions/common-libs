@@ -66,8 +66,16 @@ public sealed class ClickUpTaskProvider(
         })];
     }
 
+    /// <exception cref="ArgumentException"><paramref name="projectId"/> is not a team id (digits only).</exception>
     public async Task<IReadOnlyList<ExternalTaskDto>> GetTasksAsync(string accessToken, string projectId, string? baseUrl = null, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        // It goes into the request path, where "../" or "?" would reach a different resource.
+        if (!projectId.All(char.IsAsciiDigit))
+        {
+            throw new ArgumentException($"A ClickUp team id is a number, not '{projectId}'.", nameof(projectId));
+        }
+
         using var client = CreateClient(accessToken);
 
         var tasksResponse = await client.GetFromUtf8JsonAsync<ClickUpTasksResponse>(

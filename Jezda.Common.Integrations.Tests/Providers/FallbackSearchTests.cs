@@ -29,6 +29,22 @@ public class FallbackSearchTests
         // ProjectId survives the fan-out — it is what a consumer keys a stored row on.
         Assert.Equal("alpha", result[0].ProjectId);
         Assert.Equal("beta", result[1].ProjectId);
+        // The project walked names a task whose own payload did not.
+        Assert.Equal("Alpha project", result[0].ProjectName);
+        Assert.Equal("Beta project", result[1].ProjectName);
+    }
+
+    [Fact]
+    public async Task KeepsTheProjectNameATaskAlreadyCarries()
+    {
+        IExternalTaskProvider provider = new FakeProvider(
+            projects: ["alpha"],
+            tasksByProject: new() { ["alpha"] = [("1", "webhook")] },
+            taskProjectName: "Name from the task");
+
+        var result = await provider.SearchTasksAsync("token", "webhook");
+
+        Assert.Equal("Name from the task", Assert.Single(result).ProjectName);
     }
 
     [Fact]
@@ -98,7 +114,8 @@ public class FallbackSearchTests
     /// </summary>
     private sealed class FakeProvider(
         List<string> projects,
-        Dictionary<string, List<(string Id, string Title)>> tasksByProject) : IExternalTaskProvider
+        Dictionary<string, List<(string Id, string Title)>> tasksByProject,
+        string? taskProjectName = null) : IExternalTaskProvider
     {
         public List<string> RequestedProjects { get; } = [];
 
@@ -114,7 +131,7 @@ public class FallbackSearchTests
             ProjectsRequested = true;
 
             return Task.FromResult<IReadOnlyList<ExternalProjectDto>>(
-                [.. projects.Select(p => new ExternalProjectDto { Id = p, Path = p, Name = p, Provider = ExternalProvider.Jira })]);
+                [.. projects.Select(p => new ExternalProjectDto { Id = p, Path = p, Name = $"{char.ToUpperInvariant(p[0])}{p[1..]} project", Provider = ExternalProvider.Jira })]);
         }
 
         public Task<IReadOnlyList<ExternalTaskDto>> GetTasksAsync(string accessToken, string projectId, string? baseUrl = null, CancellationToken cancellationToken = default)
@@ -129,6 +146,7 @@ public class FallbackSearchTests
                     Id = x.Id,
                     Title = x.Title,
                     ProjectId = projectId,
+                    ProjectName = taskProjectName,
                     Provider = ExternalProvider.Jira
                 })]);
         }

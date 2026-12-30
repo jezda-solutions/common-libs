@@ -740,6 +740,7 @@ public class AzureDevOpsTaskProviderTests
         Assert.Equal("Task One", result[0].Title);
         Assert.Equal("Active", result[0].Status);
         Assert.Equal("guid-ProjectA", result[0].ProjectId);
+        Assert.Equal("ProjectA", result[0].ProjectName);
         Assert.Equal(ExternalProvider.AzureDevOps, result[0].Provider);
 
         // The page a person opens, not the REST resource the API returned as `url`.
@@ -1105,6 +1106,7 @@ public class AzureDevOpsTaskProviderTests
         Assert.Equal("Fix webhook retry", task.Title);
         Assert.Equal("Active", task.Status);
         Assert.Equal("guid-Platform", task.ProjectId);
+        Assert.Equal("Platform", task.ProjectName);
         Assert.Equal(ExternalProvider.AzureDevOps, task.Provider);
     }
 
@@ -1165,6 +1167,7 @@ public class AzureDevOpsTaskProviderTests
         var task = Assert.Single(result);
         Assert.Equal("https://dev.azure.com/myorg/_workitems/edit/8", task.Url);
         Assert.Equal(string.Empty, task.ProjectId);
+        Assert.Null(task.ProjectName);
     }
 
     [Fact]

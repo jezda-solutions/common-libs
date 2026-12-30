@@ -47,7 +47,7 @@ var slug = StringHelper.ToSlug("Hello World!");
 
 ## 🔗 Dependencies
 
-- **Microsoft.Extensions.Identity.Core 9.0.8** - Identity framework support
+- **Microsoft.Extensions.Identity.Core** - Identity framework support
 - **Jezda.Common.Abstractions** - Common interfaces
 - **Jezda.Common.Domain** - Domain models
 

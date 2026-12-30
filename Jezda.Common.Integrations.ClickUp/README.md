@@ -20,6 +20,9 @@ services.AddClickUpIntegration();
 | `GetProjectsAsync` | `GET /team` | Returns teams as projects |
 | `GetTasksAsync` | `GET /team/{id}/task` | Returns tasks for a team |
 
+`GetTasksAsync` accepts only a team id, which has digits only. Any other value throws `ArgumentException`
+without a request.
+
 ## Connection validation
 
 `ValidateConnectionAsync` returns a rejection, `InvalidToken`, for 401, which is what ClickUp answers a bad token with.
