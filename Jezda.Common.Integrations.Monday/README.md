@@ -19,7 +19,7 @@ services.AddMondayIntegration();
 | `ValidateConnectionAsync` | `{ me { id } }` | Validates API token |
 | `GetProjectsAsync` | `boards(limit: 100, page: $page)` | Returns boards as projects, every page |
 | `GetTasksAsync` | `boards(ids: $board) { items_page(limit: 500) }`, then `next_items_page(cursor: $cursor)` | Returns items as tasks, every page |
-| `SearchTasksAsync` | the two above, per board | Fan-out search; skips a board that answers 404 or 403 |
+| `SearchTasksAsync` | the two above, per board | Fan-out search; skips a board that is out of reach, and fails on any other refusal |
 
 Ids and cursors go in GraphQL `variables`, never into the query text. `GetTasksAsync` throws
 `ArgumentException` for a board id that is not all digits, without a request.
@@ -56,7 +56,12 @@ The exception says what went wrong without the caller reading its message:
 | `Unauthorized`, `NOT_AUTHENTICATED` | `HttpRequestException` with 401 |
 | `UserUnauthorizedException`, `USER_ACCESS_DENIED`, `missingRequiredPermissions` | 403, or the `status_code` Monday.com sends |
 | `InvalidBoardIdException`, `ResourceNotFoundException`, or a board the answer leaves out | 404 |
+| An IP restriction (`Your ip is restricted`, sent as 401) | 403; the message names the restriction, so 401 always means the token |
 | Any other error | the `status_code` Monday.com sends, else the response status |
 | A body that is not JSON | the response status; on 200 the message says a proxy or login page likely answered |
+| Data in an unknown shape, or a list missing from it | the response status |
+
+`SearchTasksAsync` skips a board only on `UserUnauthorizedException` with 403 or the 404 row above. Any other 403 or 404,
+such as a gateway's or `USER_ACCESS_DENIED`, fails the search, so it does not read as "no matches".
 
 Error codes are read from the body on every status, so a 401 or 429 keeps its code.

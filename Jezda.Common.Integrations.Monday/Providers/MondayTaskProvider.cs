@@ -32,7 +32,9 @@ public sealed class MondayTaskProvider(
         "missingRequiredPermissions"
     };
 
-    private static readonly string[] RefusalsNotAboutTheToken = ["ip is restricted", "API_TEMPORARILY_BLOCKED"];
+    private const string IpRestriction = "ip is restricted";
+
+    private static readonly string[] RefusalsNotAboutTheToken = [IpRestriction, "API_TEMPORARILY_BLOCKED"];
 
     public ExternalProvider Provider => ExternalProvider.Monday;
 
@@ -127,6 +129,13 @@ public sealed class MondayTaskProvider(
 
     private const string ItemFields = "cursor items { id name state }";
 
+    /// <summary>
+    /// Lists the boards, page by page to the last one.
+    /// </summary>
+    /// <remarks>
+    /// Monday.com pages boards by number only, so a board deleted or archived while this reads can move
+    /// another one past the page being read, and that one is then missing until the next call.
+    /// </remarks>
     public async Task<IReadOnlyList<ExternalProjectDto>> GetProjectsAsync(string accessToken, string? baseUrl = null, CancellationToken cancellationToken = default)
     {
         using var client = CreateClient(accessToken);
@@ -142,10 +151,13 @@ public sealed class MondayTaskProvider(
                 new { page },
                 cancellationToken);
 
-            var pageBoards = data.Boards ?? throw new HttpRequestException(
-                "Monday.com answered without a board list and without reporting an error.",
-                null,
-                HttpStatusCode.OK);
+            if (data.Boards is not { } pageBoards || pageBoards.Any(b => b is null))
+            {
+                throw new HttpRequestException(
+                    "Monday.com answered without a complete board list and without reporting an error.",
+                    null,
+                    HttpStatusCode.OK);
+            }
 
             // A board created while paging shifts the pages, so one read already can come again.
             var newBoards = pageBoards.Where(b => seenIds.Add(b.Id)).ToList();
@@ -204,20 +216,20 @@ public sealed class MondayTaskProvider(
             new { board = new[] { projectId } },
             cancellationToken);
 
-        if (data.Boards is not { Count: > 0 } boards)
+        if (data.Boards is not [{ } board, ..])
         {
-            throw new HttpRequestException(
+            throw AsBoardOutOfReach(new HttpRequestException(
                 $"Monday.com did not return board {projectId}: it was deleted or archived, never existed, or the token cannot see it.",
                 null,
-                HttpStatusCode.NotFound);
+                HttpStatusCode.NotFound));
         }
 
-        var page = boards[0].ItemsPage ?? throw new HttpRequestException(
+        var page = board.ItemsPage ?? throw new HttpRequestException(
             $"Monday.com returned board {projectId} without its items and without reporting an error.",
             null,
             HttpStatusCode.OK);
 
-        var items = new List<MondayItem>(page.Items ?? []);
+        var items = new List<MondayItem>(ItemsOf(page, projectId));
         var seenCursors = new HashSet<string>(StringComparer.Ordinal);
 
         while (!string.IsNullOrEmpty(page.Cursor))
@@ -241,7 +253,7 @@ public sealed class MondayTaskProvider(
                 null,
                 HttpStatusCode.OK);
 
-            items.AddRange(page.Items ?? []);
+            items.AddRange(ItemsOf(page, projectId));
         }
 
         return [.. items.Select(i => new ExternalTaskDto
@@ -256,9 +268,9 @@ public sealed class MondayTaskProvider(
     }
 
     /// <summary>
-    /// The fan-out search, except that a board Monday.com does not return or refuses (404 or 403) is
-    /// skipped with a warning instead of failing the whole search. A rejected token on the board list,
-    /// a rate limit or an outage still fails it.
+    /// The fan-out search, except that a board Monday.com does not return, or says the user may not
+    /// read, is skipped with a warning instead of failing the whole search. Any other refusal still
+    /// fails it: a rejected token, an account without API access, a gateway's 403, a rate limit or an outage.
     /// </summary>
     public async Task<IReadOnlyList<ExternalTaskDto>> SearchTasksAsync(
         string accessToken,
@@ -289,10 +301,10 @@ public sealed class MondayTaskProvider(
             {
                 tasks = await GetTasksAsync(accessToken, project.Id, baseUrl, cancellationToken);
             }
-            // The board list came back, so the token works: a 403 here is about this one board.
-            catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
+            // Only Monday.com's own word about this board: a refusal of everything must not read as "no matches".
+            catch (HttpRequestException ex) when (ex.Data.Contains(BoardOutOfReach))
             {
-                logger.LogWarning("Monday.com search skipped board {BoardId}: {Reason}", project.Id, ex.Message);
+                logger.LogWarning("Monday.com search skipped board {BoardId}: {Reason}", project.Id, ex.Message.ReplaceLineEndings(" "));
                 continue;
             }
 
@@ -315,6 +327,12 @@ public sealed class MondayTaskProvider(
 
         return matches.Count > limit ? matches[..limit] : matches;
     }
+
+    private static List<MondayItem> ItemsOf(MondayItemsPage page, string projectId) =>
+        page.Items ?? throw new HttpRequestException(
+            $"Monday.com returned a page of board {projectId} without an item list and without reporting an error.",
+            null,
+            HttpStatusCode.OK);
 
     private HttpClient CreateClient(string accessToken)
     {
@@ -344,11 +362,23 @@ public sealed class MondayTaskProvider(
         "ResourceNotFoundException"
     };
 
+    // Monday.com's 403 for a resource the user may not read; the other refusals are about the whole API.
+    private const string ResourceForbiddenCode = "UserUnauthorizedException";
+
+    // Marks an exception about one board in Exception.Data, for the search that skips such a board.
+    private const string BoardOutOfReach = "Jezda.Monday.BoardOutOfReach";
+
+    private static HttpRequestException AsBoardOutOfReach(HttpRequestException exception)
+    {
+        exception.Data[BoardOutOfReach] = true;
+        return exception;
+    }
+
     /// <summary>
     /// Sends a query and returns its data, or throws an exception that says what went wrong:
     /// <see cref="IntegrationRateLimitException"/> for a rate limit, budget or temporary block;
-    /// <see cref="HttpRequestException"/> with 401 or 403 for a refused token, 404 for a board out
-    /// of reach, and the response's status for anything else.
+    /// <see cref="HttpRequestException"/> with 401 for a refused token, 403 for missing rights or an IP
+    /// restriction, 404 for a board out of reach, and the response's status for anything else.
     /// </summary>
     private static async Task<T> ExecuteGraphQlAsync<T>(
         HttpClient client, string query, object? variables, CancellationToken cancellationToken)
@@ -375,10 +405,18 @@ public sealed class MondayTaskProvider(
 
         response.EnsureSuccessStatusCode();
 
-        return ReadData<T>(result) ?? throw new HttpRequestException(
-            "Monday.com answered without data and without reporting an error.",
-            null,
-            response.StatusCode);
+        try
+        {
+            return ReadData<T>(result) ?? throw new HttpRequestException(
+                "Monday.com answered without data and without reporting an error.",
+                null,
+                response.StatusCode);
+        }
+        catch (JsonException ex)
+        {
+            throw new HttpRequestException(
+                "Monday.com answered with data in a shape this provider does not know.", ex, response.StatusCode);
+        }
     }
 
     /// <summary>
@@ -389,6 +427,15 @@ public sealed class MondayTaskProvider(
         HttpResponseMessage response, CancellationToken cancellationToken)
     {
         var body = await response.Content.ReadAsUtf8StringAsync(cancellationToken);
+
+        // Sent as 401, which a caller would read as a token to replace.
+        if (response.StatusCode == HttpStatusCode.Unauthorized && body.Contains(IpRestriction, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new HttpRequestException(
+                "Monday.com refused the request because of an IP restriction on the account, not because of the token.",
+                null,
+                HttpStatusCode.Forbidden);
+        }
 
         try
         {
@@ -415,7 +462,9 @@ public sealed class MondayTaskProvider(
         var description = $"Monday.com answered with errors: {DescribeErrors(errors)}.";
         var codes = errors.Select(error => error.Extensions?.Code ?? error.Message).ToList();
 
-        if (response.StatusCode == HttpStatusCode.TooManyRequests || codes.Any(RateLimitCodes.Contains))
+        if (response.StatusCode == HttpStatusCode.TooManyRequests
+            || codes.Any(RateLimitCodes.Contains)
+            || errors.Any(error => error.Extensions?.StatusCode == 429))
         {
             return new IntegrationRateLimitException(description, RetryAt(response, errors));
         }
@@ -423,20 +472,26 @@ public sealed class MondayTaskProvider(
         if (codes.FirstOrDefault(RejectedTokenCodes.Contains) is { } rejected)
         {
             var status = errors.Select(error => error.Extensions?.StatusCode).FirstOrDefault(code => code is 401 or 403)
-                         ?? (ReasonFor(rejected) == TokenRejectionReason.InvalidToken ? 401 : 403);
+                         ?? (!IsResourceForbidden(rejected) && ReasonFor(rejected) == TokenRejectionReason.InvalidToken ? 401 : 403);
+            var refused = new HttpRequestException(description, null, (HttpStatusCode)status);
 
-            return new HttpRequestException(description, null, (HttpStatusCode)status);
+            return status == 403 && codes.All(code => IsResourceForbidden(code) || BoardUnavailableCodes.Contains(code))
+                ? AsBoardOutOfReach(refused)
+                : refused;
         }
 
         if (codes.Any(BoardUnavailableCodes.Contains))
         {
-            return new HttpRequestException(description, null, HttpStatusCode.NotFound);
+            return AsBoardOutOfReach(new HttpRequestException(description, null, HttpStatusCode.NotFound));
         }
 
         var reported = errors.Select(error => error.Extensions?.StatusCode).FirstOrDefault(code => code is >= 400 and < 600);
 
         return new HttpRequestException(description, null, reported is { } code ? (HttpStatusCode)code : response.StatusCode);
     }
+
+    private static bool IsResourceForbidden(string? code) =>
+        string.Equals(code, ResourceForbiddenCode, StringComparison.OrdinalIgnoreCase);
 
     private static DateTimeOffset? RetryAt(HttpResponseMessage response, IEnumerable<MondayGraphQlError> errors)
     {

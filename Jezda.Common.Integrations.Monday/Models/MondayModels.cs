@@ -113,8 +113,11 @@ public sealed class MondayBoardWithItems
 
 public sealed class MondayItemsPage
 {
+    /// <summary>
+    /// Null when the answer has no list at all, which is not the same as an empty one.
+    /// </summary>
     [JsonPropertyName("items")]
-    public List<MondayItem> Items { get; set; } = [];
+    public List<MondayItem>? Items { get; set; }
 
     [JsonPropertyName("cursor")]
     public string? Cursor { get; set; }

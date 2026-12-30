@@ -158,7 +158,7 @@ public interface IExternalTaskProvider
             var tasks = await provider.GetTasksAsync(accessToken, project.Id, baseUrl, cancellationToken);
 
             // The project being walked is the one place every provider's name is known, so a task whose
-            // own payload did not carry it (Trello, ClickUp, Monday) still reaches the caller named.
+            // own payload did not carry it (Trello, ClickUp) still reaches the caller named.
             matches.AddRange(tasks
                 .Where(t =>
                     t.Title.Contains(term, StringComparison.OrdinalIgnoreCase)

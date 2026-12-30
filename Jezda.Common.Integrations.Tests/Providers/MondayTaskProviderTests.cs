@@ -422,6 +422,8 @@ public class MondayTaskProviderTests
     [Theory]
     [InlineData("""{"data":{}}""")]
     [InlineData("""{"data":{"boards":null}}""")]
+    [InlineData("""{"data":{"boards":{}}}""")]
+    [InlineData("""{"data":{"boards":[null]}}""")]
     public async Task GetProjectsAsync_NoBoardList_ThrowsInsteadOfReturningEmpty(string body)
     {
         _handler.EnqueueResponse(HttpStatusCode.OK, body);
@@ -471,6 +473,7 @@ public class MondayTaskProviderTests
     [InlineData("""{"data":{"boards":[]}}""")]
     [InlineData("""{"data":{"boards":null}}""")]
     [InlineData("""{"data":{}}""")]
+    [InlineData("""{"data":{"boards":[null]}}""")]
     public async Task GetTasksAsync_BoardNotReturned_ThrowsNotFoundInsteadOfReturningEmpty(string body)
     {
         _handler.EnqueueResponse(HttpStatusCode.OK, body);
@@ -478,6 +481,17 @@ public class MondayTaskProviderTests
         var ex = await Assert.ThrowsAsync<HttpRequestException>(() => _provider.GetTasksAsync("token", "123"));
 
         Assert.Equal(HttpStatusCode.NotFound, ex.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("""{"data":{"boards":[{"items_page":{"cursor":null,"items":null}}]}}""")]
+    [InlineData("""{"data":{"boards":[{"items_page":{"cursor":null}}]}}""")]
+    [InlineData("""{"data":{"boards":{}}}""")]
+    public async Task GetTasksAsync_NoItemList_ThrowsInsteadOfReturningEmpty(string body)
+    {
+        _handler.EnqueueResponse(HttpStatusCode.OK, body);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => _provider.GetTasksAsync("token", "123"));
     }
 
     [Theory]
@@ -510,6 +524,30 @@ public class MondayTaskProviderTests
     }
 
     [Fact]
+    public async Task GetTasksAsync_UnknownCodeWithStatusCode429_ThrowsRateLimitWithRetryAt()
+    {
+        _handler.EnqueueResponse(HttpStatusCode.OK,
+            """{"errors":[{"message":"Slow down","extensions":{"code":"SomethingNew","status_code":429,"retry_in_seconds":30}}]}""");
+
+        var ex = await Assert.ThrowsAsync<IntegrationRateLimitException>(() => _provider.GetTasksAsync("token", "123"));
+
+        Assert.NotNull(ex.RetryAt);
+    }
+
+    [Theory]
+    [InlineData("""{"errors":[{"message":"Your ip is restricted"}]}""")]
+    [InlineData("""{"error_message":"Your IP is restricted"}""")]
+    public async Task GetProjectsAsync_IpRestriction_IsNotARefusedToken(string body)
+    {
+        _handler.EnqueueResponse(HttpStatusCode.Unauthorized, body);
+
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => _provider.GetProjectsAsync("token"));
+
+        Assert.Equal(HttpStatusCode.Forbidden, ex.StatusCode);
+        Assert.Contains("IP restriction", ex.Message);
+    }
+
+    [Fact]
     public async Task GetProjectsAsync_Status429WithRetryAfter_ThrowsRateLimitWithThatDelay()
     {
         _handler.EnqueueResponse(() =>
@@ -539,6 +577,7 @@ public class MondayTaskProviderTests
 
     [Theory]
     [InlineData("""{"errors":[{"message":"No","extensions":{"code":"UserUnauthorizedException","status_code":403}}]}""", HttpStatusCode.Forbidden)]
+    [InlineData("""{"errors":[{"message":"No","extensions":{"code":"UserUnauthorizedException"}}]}""", HttpStatusCode.Forbidden)]
     [InlineData("""{"errors":[{"message":"No","extensions":{"code":"USER_ACCESS_DENIED"}}]}""", HttpStatusCode.Forbidden)]
     [InlineData("""{"errors":[{"message":"Unauthorized","extensions":{"code":"Unauthorized"}}]}""", HttpStatusCode.Unauthorized)]
     [InlineData("""{"errors":[{"message":"No","extensions":{"code":"InvalidBoardIdException"}}]}""", HttpStatusCode.NotFound)]
@@ -614,6 +653,43 @@ public class MondayTaskProviderTests
 
         await Assert.ThrowsAsync<IntegrationRateLimitException>(() =>
             ((IExternalTaskProvider)_provider).SearchTasksAsync("token", "login"));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, "<html>blocked</html>", HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.NotFound, "<html>not found</html>", HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.Unauthorized, """{"errors":[{"message":"Your ip is restricted"}]}""", HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.OK, """{"errors":[{"message":"No","extensions":{"code":"USER_ACCESS_DENIED"}}]}""", HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.OK, """{"errors":[{"message":"No","extensions":{"code":"UserUnauthorizedException"}},{"message":"No","extensions":{"code":"USER_ACCESS_DENIED"}}]}""", HttpStatusCode.Forbidden)]
+    public async Task SearchTasksAsync_RefusalNotAboutTheBoard_FailsTheSearch(HttpStatusCode status, string body, HttpStatusCode expected)
+    {
+        _handler.EnqueueResponse(HttpStatusCode.OK, """{"data":{"boards":[{"id":"1","name":"A"}]}}""");
+        _handler.EnqueueResponse(status, body);
+
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            ((IExternalTaskProvider)_provider).SearchTasksAsync("token", "login"));
+
+        Assert.Equal(expected, ex.StatusCode);
+    }
+
+    [Fact]
+    public async Task SearchTasksAsync_MatchesTheItemId()
+    {
+        _handler.EnqueueResponse(HttpStatusCode.OK, """{"data":{"boards":[{"id":"1","name":"A"}]}}""");
+        _handler.EnqueueResponse(HttpStatusCode.OK, """{"data":{"boards":[{"items_page":{"items":[{"id":"4711","name":"x","state":"active"},{"id":"5","name":"y","state":"active"}]}}]}}""");
+
+        var result = await ((IExternalTaskProvider)_provider).SearchTasksAsync("token", " 471 ");
+
+        Assert.Equal("4711", Assert.Single(result).Id);
+    }
+
+    [Theory]
+    [InlineData(" ", 20)]
+    [InlineData("login", 0)]
+    public async Task SearchTasksAsync_NothingToSearchFor_SendsNothing(string term, int limit)
+    {
+        Assert.Empty(await ((IExternalTaskProvider)_provider).SearchTasksAsync("token", term, limit));
+        Assert.Empty(_handler.SentRequests);
     }
 
     [Fact]
