@@ -21,8 +21,9 @@ public interface IExternalTaskProvider
     /// <item><description>Monday.com: 401 is <c>InvalidToken</c>; a rejection code in a GraphQL error on status 200 or 403 is <c>MissingScope</c> for <c>missingRequiredPermissions</c>, <c>AccessDenied</c> for <c>USER_ACCESS_DENIED</c> and <c>InvalidToken</c> for the others. An IP restriction or a temporary API block is not a rejection.</description></item>
     /// <item><description>Trello: 401 is <c>InvalidToken</c>, for a bad key as well as a bad token.</description></item>
     /// </list>
-    /// GitHub, ClickUp and Monday.com send the token as it is in a header, so one with a character outside
-    /// printable ASCII, such as a pasted smart quote or line break, is <c>NotSendable</c> without a request.
+    /// GitHub, ClickUp, Monday.com and Trello send the token as it is in a header, so one with a character
+    /// outside printable ASCII, such as a pasted smart quote or line break, is <c>NotSendable</c> without a
+    /// request. For Trello, so is a key or token with a quote mark or a backslash.
     /// Handle every exception as "could not check", not only the ones listed here, so an outage or a
     /// rate limit does not read as a bad token. The resilience pipeline can also throw Polly's
     /// <c>TimeoutRejectedException</c> or <c>BrokenCircuitException</c>, which derive from none of them.
@@ -41,8 +42,9 @@ public interface IExternalTaskProvider
         CancellationToken cancellationToken = default);
 
     /// <exception cref="ArgumentException">
-    /// GitHub, ClickUp and Monday.com: the token has a character outside printable ASCII, so it cannot
-    /// go in a header. Thrown before any request, so it is neither retried nor counted by the circuit breaker.
+    /// GitHub, ClickUp, Monday.com and Trello: the token has a character outside printable ASCII (for
+    /// Trello also a quote mark or a backslash), so it cannot go in a header. Thrown before any request,
+    /// so it is neither retried nor counted by the circuit breaker.
     /// </exception>
     Task<IReadOnlyList<ExternalProjectDto>> GetProjectsAsync(
         string accessToken,
@@ -62,9 +64,11 @@ public interface IExternalTaskProvider
     /// <param name="baseUrl">The organisation or site address, for providers that need one.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <exception cref="ArgumentException">
-    /// GitHub, ClickUp and Monday.com: the token has a character outside printable ASCII, so it cannot
-    /// go in a header. Thrown before any request, so it is neither retried nor counted by the circuit breaker.
-    /// Also when a provider rejects <paramref name="projectId"/>: ClickUp and Monday.com accept only digits.
+    /// GitHub, ClickUp, Monday.com and Trello: the token has a character outside printable ASCII (for
+    /// Trello also a quote mark or a backslash), so it cannot go in a header. Thrown before any request,
+    /// so it is neither retried nor counted by the circuit breaker.
+    /// Also when a provider rejects <paramref name="projectId"/>: every provider, Trello included, rejects
+    /// a null or blank one, and ClickUp and Monday.com accept only digits.
     /// </exception>
     Task<IReadOnlyList<ExternalTaskDto>> GetTasksAsync(
         string accessToken,
@@ -110,8 +114,9 @@ public interface IExternalTaskProvider
     /// </param>
     /// <param name="limit">Maximum number of results to return. Implementations may return fewer.</param>
     /// <exception cref="ArgumentException">
-    /// GitHub, ClickUp and Monday.com: the token has a character outside printable ASCII, so it cannot
-    /// go in a header. Thrown before any request, so it is neither retried nor counted by the circuit breaker.
+    /// GitHub, ClickUp, Monday.com and Trello: the token has a character outside printable ASCII (for
+    /// Trello also a quote mark or a backslash), so it cannot go in a header. Thrown before any request,
+    /// so it is neither retried nor counted by the circuit breaker.
     /// </exception>
     Task<IReadOnlyList<ExternalTaskDto>> SearchTasksAsync(
         string accessToken,

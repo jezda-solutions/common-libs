@@ -4,7 +4,7 @@ Shared abstractions for external task provider integrations, including the `IExt
 
 ## Key Types
 
-- **`IExternalTaskProvider`** — unified interface for importing tasks from external providers (GitHub, Jira, Azure DevOps)
+- **`IExternalTaskProvider`** — unified interface for importing tasks from external providers (GitHub, Jira, Azure DevOps, ClickUp, Monday.com, Trello)
 - **`ExternalProvider`** — enum identifying the provider
 - **`ExternalProjectDto`** / **`ExternalTaskDto`** — normalized DTOs returned by all providers
 - **`ConnectionValidationResult`** — what `ValidateConnectionAsync` returns: `IsValid`, and for a rejected token a `TokenRejectionReason` (`InvalidToken`, `NotSendable`, `MissingScope`, `AccessDenied`, `SignInPage`) plus a `Detail` for logs and support (status and path, or where a sign-in page is; never the token or the response body). Map `Reason` to a message for the user; `Detail` is English and not meant for display
