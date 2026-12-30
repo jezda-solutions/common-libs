@@ -56,7 +56,7 @@ The exception says what went wrong without the caller reading its message:
 | `Unauthorized`, `NOT_AUTHENTICATED` | `HttpRequestException` with 401 |
 | `UserUnauthorizedException`, `USER_ACCESS_DENIED`, `missingRequiredPermissions` | 403, or 401 when Monday.com sends that as the status or the `status_code` |
 | `InvalidBoardIdException`, `ResourceNotFoundException`, or a board the answer leaves out | 404 |
-| An IP restriction (`Your ip is restricted`, sent as 401) | 403; the message names the restriction, so it does not read as a refused token |
+| An IP restriction (`Your ip is restricted`, on any status) | 403; the message names the restriction, so it does not read as a refused token |
 | Any other error | the `status_code` Monday.com sends, else the response status |
 | A body that is not JSON | the response status; on 200 the message says a proxy or login page likely answered |
 | Data in an unknown shape, or a list missing from it | the response status |

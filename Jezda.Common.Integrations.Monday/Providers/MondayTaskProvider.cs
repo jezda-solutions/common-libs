@@ -468,7 +468,7 @@ public sealed class MondayTaskProvider(
         // Next to any other error the board may be fine, so the search must not skip it.
         var onlyAboutTheBoard = codes.All(code => IsResourceForbidden(code) || BoardUnavailableCodes.Contains(code));
 
-        if (errors.Any(error => error.Message?.Contains(IpRestriction, StringComparison.OrdinalIgnoreCase) == true))
+        if (errors.Any(error => error.Message?.Contains($"your {IpRestriction}", StringComparison.OrdinalIgnoreCase) == true))
         {
             return IpRestricted();
         }
@@ -478,17 +478,16 @@ public sealed class MondayTaskProvider(
             return new IntegrationRateLimitException(description, RetryAt(response, errors));
         }
 
+        // A 401 anywhere wins, whatever else the answer says: a refused token must not read as missing rights or a missing board.
+        if (response.StatusCode == HttpStatusCode.Unauthorized
+            || statuses.Contains(401)
+            || errors.Any(error => IsTokenRefusal(error.Extensions?.Code ?? error.Message) && error.Extensions?.StatusCode != 403))
+        {
+            return new HttpRequestException(description, null, HttpStatusCode.Unauthorized);
+        }
+
         if (codes.Any(RejectedTokenCodes.Contains))
         {
-            // A 401 anywhere wins, whatever the order of the errors: a refused token must not read as missing rights.
-            var tokenRefused = statuses.Contains(401)
-                || (!statuses.Contains(403) && (response.StatusCode == HttpStatusCode.Unauthorized || codes.Any(IsTokenRefusal)));
-
-            if (tokenRefused)
-            {
-                return new HttpRequestException(description, null, HttpStatusCode.Unauthorized);
-            }
-
             var forbidden = new HttpRequestException(description, null, HttpStatusCode.Forbidden);
 
             return onlyAboutTheBoard ? AsBoardOutOfReach(forbidden) : forbidden;

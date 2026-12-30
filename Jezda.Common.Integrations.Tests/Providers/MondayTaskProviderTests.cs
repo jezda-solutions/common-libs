@@ -582,6 +582,8 @@ public class MondayTaskProviderTests
     [InlineData("""{"errors":[{"message":"Unauthorized","extensions":{"code":"Unauthorized"}}]}""", HttpStatusCode.Unauthorized)]
     [InlineData("""{"errors":[{"message":"No","extensions":{"code":"UserUnauthorizedException"}},{"message":"No","extensions":{"code":"NOT_AUTHENTICATED"}}]}""", HttpStatusCode.Unauthorized)]
     [InlineData("""{"errors":[{"message":"No","extensions":{"code":"NOT_AUTHENTICATED"}},{"message":"No","extensions":{"code":"UserUnauthorizedException"}}]}""", HttpStatusCode.Unauthorized)]
+    [InlineData("""{"errors":[{"message":"No","extensions":{"code":"NOT_AUTHENTICATED"}},{"message":"No","extensions":{"code":"UserUnauthorizedException","status_code":403}}]}""", HttpStatusCode.Unauthorized)]
+    [InlineData("""{"errors":[{"message":"Board membership is restricted","extensions":{"code":"InvalidBoardIdException"}}]}""", HttpStatusCode.NotFound)]
     [InlineData("""{"errors":[{"message":"Your ip is restricted","extensions":{"code":"Unauthorized","status_code":401}}]}""", HttpStatusCode.Forbidden)]
     [InlineData("""{"errors":[{"message":"No","extensions":{"code":"InvalidBoardIdException"}}]}""", HttpStatusCode.NotFound)]
     [InlineData("""{"errors":[{"message":"No","extensions":{"code":"ResourceNotFoundException"}}]}""", HttpStatusCode.NotFound)]
@@ -664,6 +666,8 @@ public class MondayTaskProviderTests
     [InlineData(HttpStatusCode.Unauthorized, """{"errors":[{"message":"Your ip is restricted"}]}""", HttpStatusCode.Forbidden)]
     [InlineData(HttpStatusCode.OK, """{"errors":[{"message":"No","extensions":{"code":"USER_ACCESS_DENIED"}}]}""", HttpStatusCode.Forbidden)]
     [InlineData(HttpStatusCode.Unauthorized, """{"errors":[{"message":"No","extensions":{"code":"UserUnauthorizedException"}}]}""", HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Unauthorized, """{"errors":[{"message":"No","extensions":{"code":"UserUnauthorizedException","status_code":403}}]}""", HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Unauthorized, """{"errors":[{"message":"No","extensions":{"code":"ResourceNotFoundException"}}]}""", HttpStatusCode.Unauthorized)]
     [InlineData(HttpStatusCode.OK, """{"errors":[{"message":"No","extensions":{"code":"ResourceNotFoundException"}},{"message":"No","extensions":{"code":"INTERNAL_SERVER_ERROR","status_code":500}}]}""", HttpStatusCode.NotFound)]
     [InlineData(HttpStatusCode.OK, """{"errors":[{"message":"No","extensions":{"code":"UserUnauthorizedException"}},{"message":"No","extensions":{"code":"USER_ACCESS_DENIED"}}]}""", HttpStatusCode.Forbidden)]
     public async Task SearchTasksAsync_RefusalNotAboutTheBoard_FailsTheSearch(HttpStatusCode status, string body, HttpStatusCode expected)
