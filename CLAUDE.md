@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Jezda Solutions Common Libraries — reusable .NET 10.0 libraries published as NuGet packages
+Jezda Solutions Common Libraries — reusable .NET 10 and .NET 11 libraries published as NuGet packages
 for the microservices: the 5 core packages below, plus `Jezda.Common.Contracts`,
 `Jezda.Common.Files` and the `Jezda.Common.Integrations.*` family, with test projects alongside.
 
@@ -48,6 +48,9 @@ dotnet test Jezda.Common.Integrations.Tests -m:4 --filter "FullyQualifiedName~Az
 Test projects: `Jezda.Common.Data.Tests`, `Jezda.Common.Files.Tests`,
 `Jezda.Common.Integrations.Tests`. CI (`pr-validation.yml`) builds and tests the whole solution
 in Release on every PR.
+
+Every project targets `net10.0;net11.0`, so a build or test run covers both. Add `-f net11.0` to
+run one framework. `global.json` needs SDK 11; the tests also need the .NET 10 runtime.
 
 ## Publishing
 
@@ -93,7 +96,10 @@ the live API with a real token.
 
 ## Conventions
 
-- .NET 10.0, nullable reference types enabled, everywhere
+- `net10.0;net11.0`, nullable reference types enabled, everywhere
+- EF Core, Npgsql, `Microsoft.Extensions.*` and `Microsoft.AspNetCore.TestHost` follow the target
+  framework: 10.x for `net10.0`, 11.x for `net11.0`, in one conditional `ItemGroup` per framework.
+  Change both groups together. EF Core 11 does not support `net10.0`
 - Projects, packages and namespaces all named `Jezda.Common.[Purpose]`
 - Package metadata lives in each `.csproj`; MIT licensed
 - `PagingInfo` binds query parameters in snake_case (FastEndpoints and MVC)

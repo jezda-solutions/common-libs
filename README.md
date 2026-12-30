@@ -3,8 +3,8 @@
 A comprehensive collection of reusable .NET libraries providing common functionality for enterprise applications, including repository patterns, data access abstractions, domain models, extensions, and helpers.
 
 [![Build & Test](https://github.com/jezda-solutions/common-libs/actions/workflows/pr-validation.yml/badge.svg)](https://github.com/jezda-solutions/common-libs/actions/workflows/pr-validation.yml)
-[![.NET](https://img.shields.io/badge/.NET-10.0-blue.svg)](https://dotnet.microsoft.com/download)
-[![Entity Framework Core](https://img.shields.io/badge/EF%20Core-10.0.9-blue.svg)](https://www.nuget.org/packages/Microsoft.EntityFrameworkCore/)
+[![.NET](https://img.shields.io/badge/.NET-10.0%20%7C%2011.0-blue.svg)](https://dotnet.microsoft.com/download)
+[![Entity Framework Core](https://img.shields.io/badge/EF%20Core-10%20%7C%2011-blue.svg)](https://www.nuget.org/packages/Microsoft.EntityFrameworkCore/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE.txt)
 
 ## 📦 NuGet Packages
@@ -20,6 +20,15 @@ A comprehensive collection of reusable .NET libraries providing common functiona
 | **Jezda.Common.Integrations.AzureDevOps** | Azure DevOps REST client | [![NuGet](https://img.shields.io/nuget/v/Jezda.Common.Integrations.AzureDevOps.svg)](https://www.nuget.org/packages/Jezda.Common.Integrations.AzureDevOps/) |
 | **Jezda.Common.Integrations.GitHub** | GitHub REST client | [![NuGet](https://img.shields.io/nuget/v/Jezda.Common.Integrations.GitHub.svg)](https://www.nuget.org/packages/Jezda.Common.Integrations.GitHub/) |
 | **Jezda.Common.Integrations.Jira** | Jira Cloud REST client | [![NuGet](https://img.shields.io/nuget/v/Jezda.Common.Integrations.Jira.svg)](https://www.nuget.org/packages/Jezda.Common.Integrations.Jira/) |
+
+## 🎯 Supported Frameworks
+
+Every package contains a build for .NET 10 and a build for .NET 11. NuGet selects the one that matches your application.
+
+| Your application | EF Core | Npgsql | Microsoft.Extensions.* |
+|------------------|---------|--------|------------------------|
+| `net10.0` | 10.x | 10.x | 10.x |
+| `net11.0` | 11.x | 11.x | 11.x |
 
 ## 🚀 Quick Start
 
