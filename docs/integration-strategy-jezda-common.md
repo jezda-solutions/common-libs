@@ -14,7 +14,7 @@ Umesto kreiranja zasebnih mikroservisa za svaku integraciju, koristimo **Shared 
 *   **Encapsulation (Enkapsulacija):** Potrošač (npr. TMS modul) ne treba da zna da li Azure DevOps koristi OAuth ili PAT token, niti koji je tačan URL endpointa.
 *   **Strong Typing (Tipizacija):** Sve metode vraćaju C# objekte (DTO), a ne sirovi JSON/`dynamic`.
 *   **Dependency Injection:** Sve integracije se registruju u DI kontejneru.
-*   **Configuration:** Podešavanja (URL, Tokeni) se čitaju iz `appsettings.json` preko Options pattern-a.
+*   **Configuration:** Podešavanja (URL, tokeni) se čitaju iz konfiguracije preko Options pattern-a; tokeni nikad ne idu u `appsettings.json` (vidi odeljak 5).
 
 ---
 
@@ -50,7 +50,6 @@ Jezda.Common/
 │   │   ├── AzureDevOpsOptions.cs      <-- Konfiguracija (BaseUrl, PAT)
 │   │   └── Models/                    <-- DTO klase (Data Transfer Objects)
 │   │       ├── AdoWorkItem.cs
-│   │       ├── AdoWorkLog.cs
 │   │       └── AdoProject.cs
 │   │
 │   ├── GitHub/                        <-- Konkretna implementacija za GitHub
@@ -76,7 +75,7 @@ Jezda.Common/
 ## 4. Implementacioni Detalji (Primeri)
 
 ### 4.1. Azure DevOps
-Koristi se za upravljanje taskovima i praćenje vremena.
+Koristi se za upravljanje taskovima.
 ```csharp
 // Program.cs
 builder.Services.AddAzureDevOpsIntegration(builder.Configuration);
@@ -91,7 +90,7 @@ Koristi se za pristup repozitorijumima i issue-ima.
 // Program.cs
 builder.Services.AddGitHubIntegration(builder.Configuration);
 
-// Service
+// Service: vraća samo prvu stranu (GitHub podrazumevano šalje 30 repozitorijuma)
 var repos = await _gitHubClient.GetRepositoriesAsync();
 ```
 
@@ -101,9 +100,28 @@ Koristi se kao alternativa za ADO, sa podrškom za JQL pretragu.
 // Program.cs
 builder.Services.AddJiraIntegration(builder.Configuration);
 
-// Service
-var issues = await _jiraClient.SearchIssuesAsync("project = 'MYPROJ' AND priority = High");
+// Service: jedan poziv vraća jednu stranu, sledeća se traži preko NextPageToken
+var jql = "project = 'MYPROJ' AND priority = High";
+var issues = new List<JiraIssue>();
+var seenTokens = new HashSet<string>(StringComparer.Ordinal);
+string? nextPageToken = null;
+
+do
+{
+    var page = await _jiraClient.SearchIssuesAsync(jql, nextPageToken);
+    if (page is null)
+        throw new HttpRequestException("Jira je vratila prazan odgovor; lista bi bila nepotpuna.");
+
+    issues.AddRange(page.Issues ?? []);
+    nextPageToken = page.IsLast == true ? null : page.NextPageToken;
+
+    if (nextPageToken is not null && !seenTokens.Add(nextPageToken))
+        throw new HttpRequestException("Jira je dva puta vratila isti token; petlja se ne bi završila.");
+}
+while (!string.IsNullOrEmpty(nextPageToken));
 ```
+
+Detalji o straničenju su u [README-u za Jira paket](../Jezda.Common.Integrations.Jira/README.md).
 
 ---
 
@@ -114,21 +132,29 @@ var issues = await _jiraClient.SearchIssuesAsync("project = 'MYPROJ' AND priorit
 {
   "Integrations": {
     "AzureDevOps": {
-      "BaseUrl": "https://dev.azure.com/mojabirma/",
-      "PersonalAccessToken": "moj-tajni-token-xxx"
+      "BaseUrl": "https://dev.azure.com/mojabirma/"
     },
     "GitHub": {
-      "BaseUrl": "https://api.github.com/",
-      "AccessToken": "moj-github-pat"
+      "BaseUrl": "https://api.github.com/"
     },
     "Jira": {
       "BaseUrl": "https://mojabirma.atlassian.net/",
-      "Email": "email@example.com",
-      "ApiToken": "moj-jira-token"
+      "Email": "email@example.com"
     }
   }
 }
 ```
+
+Tokeni ne idu u `appsettings.json`, jer se taj fajl komituje. Lokalno ih čuva `dotnet user-secrets`:
+
+```bash
+dotnet user-secrets init
+dotnet user-secrets set "Integrations:AzureDevOps:PersonalAccessToken" "<token>"
+dotnet user-secrets set "Integrations:GitHub:AccessToken" "<token>"
+dotnet user-secrets set "Integrations:Jira:ApiToken" "<token>"
+```
+
+Na serveru se zadaju kao promenljive okruženja, npr. `Integrations__Jira__ApiToken`.
 
 ### Korak 2: Registracija servisa
 U `Program.cs` ili `Startup.cs`:
